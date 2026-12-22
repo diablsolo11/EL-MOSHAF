@@ -4,7 +4,6 @@ import { RECITERS } from '../data/quranMeta';
 import {
   getNotificationPermission,
   requestNotificationPermission,
-  sendTestNotification,
   type PermissionState,
 } from '../services/notifications';
 import type { ReaderSettings, RemindersConfig, ThemeMode } from '../types/quran';
@@ -109,16 +108,6 @@ export function SettingsModal({
       ...reminders,
       [key]: { ...reminders[key], hour: parsed.hour, minute: parsed.minute },
     });
-  };
-
-  const handleTest = async () => {
-    const ok = await sendTestNotification();
-    setTestNotice(
-      ok
-        ? 'تم إرسال تنبيه تجريبي بنجاح'
-        : 'تعذر إرسال التنبيه. تأكد من منح إذن الإشعارات.',
-    );
-    window.setTimeout(() => setTestNotice(null), 2600);
   };
 
   return (
@@ -350,22 +339,9 @@ export function SettingsModal({
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              مجدولة بأولوية عالية للعمل حتى مع وضع توفير الطاقة.
-            </p>
-            <button
-              type="button"
-              onClick={handleTest}
-              className="px-3 py-1.5 text-xs font-medium rounded-sm border cursor-pointer shrink-0 hover:bg-[var(--bg-surface)]"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-ink)',
-              }}
-            >
-              تجربة
-            </button>
-          </div>
+          <p className="text-[11px] leading-relaxed pt-1" style={{ color: 'var(--text-muted)' }}>
+            تعمل التنبيهات في الخلفية عبر منبّه النظام دون استهلاك البطارية، وحتى مع وضع توفير الطاقة.
+          </p>
         </div>
       </section>
     </div>

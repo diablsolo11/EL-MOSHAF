@@ -4,7 +4,7 @@ interface SplashScreenProps {
   onFinish: () => void;
 }
 
-/** User-supplied RED FOX emblem styled as engraved/debossed into the emerald cover */
+/** Unified studio emblem matching all RED FOX apps: flat radiant gold mark directly on cover */
 function RedFoxMark() {
   const [imgError, setImgError] = useState(false);
 
@@ -12,10 +12,7 @@ function RedFoxMark() {
     return (
       <span
         className="font-ui font-bold text-lg tracking-wider"
-        style={{
-          color: '#c9a45c',
-          textShadow: '0 1px 0 rgba(255,255,255,0.12), 0 -1px 2px rgba(0,0,0,0.75)',
-        }}
+        style={{ color: '#dfc076' }}
         aria-hidden="true"
       >
         RF
@@ -24,27 +21,12 @@ function RedFoxMark() {
   }
 
   return (
-    <div
-      className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center overflow-hidden"
-      style={{
-        background:
-          'radial-gradient(circle at 50% 35%, rgba(3,18,13,0.78) 0%, rgba(5,32,23,0.52) 68%, rgba(12,68,49,0.28) 100%)',
-        boxShadow:
-          'inset 0 3px 8px rgba(0,0,0,0.72), inset 0 -1px 2px rgba(223,192,118,0.22), 0 1px 0 rgba(223,192,118,0.18)',
-        border: '1px solid rgba(201,164,92,0.22)',
-      }}
-    >
-      <img
-        src="/assets/aistudio/1762123280786_1_-removebg-preview_f45e58c7.png"
-        alt="RED FOX"
-        referrerPolicy="no-referrer"
-        onError={() => setImgError(true)}
-        className="w-full h-full object-contain scale-[2.2] translate-y-[6%] opacity-90"
-        style={{
-          filter: 'contrast(1.18) brightness(0.86) saturate(0.88)',
-        }}
-      />
-    </div>
+    <img
+      src="/redfox-gold.png"
+      alt="RED FOX"
+      onError={() => setImgError(true)}
+      className="w-12 h-12 sm:w-14 sm:h-14 object-contain select-none"
+    />
   );
 }
 
@@ -304,15 +286,15 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
 
       {/* Bottom Studio Signature: RED FOX */}
       <div
-        className="splash-credit flex flex-col items-center gap-1"
+        className="splash-credit flex flex-col items-center gap-2"
         style={{ paddingBottom: 'calc(var(--safe-bottom) + 1.5rem)' }}
       >
         <RedFoxMark />
         <p
           className="text-xs sm:text-sm font-ui"
-          style={{ color: 'rgba(246, 241, 230, 0.85)' }}
+          style={{ color: 'rgba(246, 241, 230, 0.9)' }}
         >
-          من تطوير
+          من صنع
         </p>
         <p
           className="font-ui font-bold text-sm sm:text-base tracking-[0.28em] uppercase"

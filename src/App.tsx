@@ -8,6 +8,7 @@ import { TOTAL_MUSHAF_PAGES, getSurahMeta, toArabicDigits } from './data/quranMe
 import { fetchMushafPage, getSurahAudioUrl } from './services/quranApi';
 import {
   checkWebReminders,
+  isNativeNotificationsAvailable,
   requestNotificationPermission,
   syncScheduledReminders,
 } from './services/notifications';
@@ -157,7 +158,67 @@ export default function App() {
     saveReadPages(readPages);
   }, [readPages]);
 
+  // Always keep latest reading position in a ref for instant synchronous save on exit/background
+  const currentPosRef = useRef<LastReadState>({
+    page: currentPage,
+    surahNumber: currentSurahNumber,
+    surahName: getSurahMeta(currentSurahNumber)?.name ?? '',
+    updatedAt: Date.now(),
+  });
+
+  useEffect(() => {
+    const first = pagesData[currentPage]?.[0];
+    const sNum = first?.surah?.number ?? currentSurahNumber;
+    const sName =
+      first?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
+      getSurahMeta(sNum)?.name ??
+      '';
+    const nextPos: LastReadState = {
+      page: currentPage,
+      surahNumber: sNum,
+      surahName: sName,
+      ayahNumber: first?.number,
+      numberInSurah: first?.numberInSurah,
+      updatedAt: Date.now(),
+    };
+    currentPosRef.current = nextPos;
+    saveLastRead(nextPos);
+  }, [currentPage, currentSurahNumber, pagesData]);
+
+  // Auto-save reading position immediately & stop background JS/audio on app exit so battery never drains
+  useEffect(() => {
+    const persistNow = () => {
+      saveLastRead({ ...currentPosRef.current, updatedAt: Date.now() });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        persistNow();
+      }
+    };
+
+    const handlePageExit = () => {
+      persistNow();
+      // Release audio playback on full app exit so only scheduled OS reminders remain active
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    };
+  }, []);
+
   // Persist & schedule native exact reminders whenever config changes
+  // Zero background polling on native Android (AlarmManager handles it at 0% CPU)
+  // On Web browsers, poll strictly while visible in foreground and pause immediately when hidden
   useEffect(() => {
     saveReminders(reminders);
     syncScheduledReminders(reminders);
@@ -166,12 +227,36 @@ export default function App() {
       reminders.kahfFriday.enabled ||
       reminders.dailyWird.enabled ||
       reminders.afterFajr.enabled;
-    if (!anyEnabled) return;
+    if (!anyEnabled || isNativeNotificationsAvailable()) return;
 
-    // Lightweight check on Web only (native Android uses AlarmManager with 0% background CPU)
-    checkWebReminders(reminders);
-    const id = window.setInterval(() => checkWebReminders(reminders), 60_000);
-    return () => window.clearInterval(id);
+    let intervalId: number | null = null;
+
+    const startPolling = () => {
+      if (intervalId !== null || document.hidden) return;
+      checkWebReminders(reminders);
+      intervalId = window.setInterval(() => {
+        if (!document.hidden) checkWebReminders(reminders);
+      }, 60_000);
+    };
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stopPolling();
+      else startPolling();
+    };
+
+    startPolling();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [reminders]);
 
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {

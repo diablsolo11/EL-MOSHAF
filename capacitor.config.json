@@ -1,6 +1,6 @@
 {
   "appId": "com.redfox.elmoshaf",
-  "appName": "EL-MOSHAF",
+  "appName": "المصحف الشريف",
   "webDir": "dist",
   "backgroundColor": "#093b2c",
   "android": {
@@ -15,6 +15,7 @@
       "backgroundColor": "#093b2c"
     },
     "LocalNotifications": {
+      "smallIcon": "ic_stat_elmoshaf",
       "iconColor": "#144534"
     }
   }

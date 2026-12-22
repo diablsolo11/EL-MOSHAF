@@ -18,6 +18,8 @@ interface CapacitorLocalNotification {
     allowWhileIdle?: boolean;
   };
   channelId?: string;
+  smallIcon?: string;
+  iconColor?: string;
   extra?: { targetPage?: number; targetSurah?: number };
 }
 
@@ -157,6 +159,8 @@ export async function syncScheduledReminders(config: RemindersConfig): Promise<v
         title: 'نور ما بين الجمعتين',
         body: 'لا تنسَ قراءة سورة الكهف اليوم جمعة مباركة.',
         channelId: CHANNEL_ID,
+        smallIcon: 'ic_stat_elmoshaf',
+        iconColor: '#144534',
         schedule: {
           on: {
             weekday: 6, // Friday
@@ -176,6 +180,8 @@ export async function syncScheduledReminders(config: RemindersConfig): Promise<v
         title: 'موعد الورد اليومي',
         body: 'حافظ على وردك اليومي من القرآن الكريم ولو صفحة واحدة.',
         channelId: CHANNEL_ID,
+        smallIcon: 'ic_stat_elmoshaf',
+        iconColor: '#144534',
         schedule: {
           on: {
             hour: config.dailyWird.hour,
@@ -193,6 +199,8 @@ export async function syncScheduledReminders(config: RemindersConfig): Promise<v
         title: 'بركة ما بعد الفجر',
         body: 'ابدأ يومك بتلاوة آيات من القرآن الكريم وأذكار الصباح.',
         channelId: CHANNEL_ID,
+        smallIcon: 'ic_stat_elmoshaf',
+        iconColor: '#144534',
         schedule: {
           on: {
             hour: config.afterFajr.hour,
@@ -235,6 +243,8 @@ export async function sendTestNotification(): Promise<boolean> {
             title: 'المصحف الشريف',
             body: 'التنبيهات مفعّلة وتعمل بنجاح حتى مع وضع توفير الطاقة.',
             channelId: CHANNEL_ID,
+            smallIcon: 'ic_stat_elmoshaf',
+            iconColor: '#144534',
             schedule: {
               at: new Date(Date.now() + 1500),
               allowWhileIdle: true,
