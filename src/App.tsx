@@ -111,16 +111,42 @@ export default function App() {
     };
   }, []);
 
-  // Sync theme on <html> element
+  // Sync theme on <html> element (automatically follows phone light/dark mode when set to 'system')
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute('data-theme', settings.theme);
-    if (settings.theme === 'night') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    const applyTheme = () => {
+      const root = document.documentElement;
+      const prefersDark =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const resolved =
+        settings.theme === 'system'
+          ? prefersDark
+            ? 'night'
+            : 'parchment'
+          : settings.theme;
+      root.setAttribute('data-theme', resolved);
+      if (resolved === 'night') {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
+      }
+    };
+
+    applyTheme();
     saveSettings(settings);
+
+    if (settings.theme !== 'system' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', applyTheme);
+      return () => mq.removeEventListener('change', applyTheme);
+    }
+    // Fallback for older Android WebViews
+    mq.addListener(applyTheme);
+    return () => mq.removeListener(applyTheme);
   }, [settings]);
 
   useEffect(() => {
@@ -424,7 +450,6 @@ export default function App() {
           onRetry={() => setReloadToken((n) => n + 1)}
           onPageChange={goToPage}
           onTapPage={handleTapPage}
-          fontSize={settings.fontSize}
           playingSurahNumber={playingSurahNumber}
           isAudioPlaying={isAudioPlaying}
           savedBookmarkPage={savedBookmark?.page ?? null}

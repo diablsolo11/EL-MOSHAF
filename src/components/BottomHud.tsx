@@ -50,7 +50,7 @@ export function BottomHud({
     <>
       {/* Quiet Top Info Strip (safe-area aware, hidden until tap) */}
       <div
-        className={`fixed top-0 inset-x-0 z-40 transition-all duration-200 ${
+        className={`fixed top-0 inset-x-0 z-40 transition-[transform,opacity] duration-200 ${
           visible
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 -translate-y-full pointer-events-none'
@@ -58,10 +58,10 @@ export function BottomHud({
         aria-hidden={!visible}
       >
         <div
-          className="border-b backdrop-blur-md px-4 pb-3"
+          className="border-b px-4 pb-3"
           style={{
             paddingTop: 'var(--safe-top)',
-            backgroundColor: 'color-mix(in srgb, var(--bg-page) 94%, transparent)',
+            backgroundColor: 'var(--bg-page)',
             borderColor: 'var(--border-hairline)',
           }}
         >
@@ -109,7 +109,7 @@ export function BottomHud({
       {/* Hidden-until-tap Bottom Icon Bar */}
       <nav
         aria-label="أدوات المصحف"
-        className={`fixed bottom-0 inset-x-0 z-40 transition-all duration-200 ${
+        className={`fixed bottom-0 inset-x-0 z-40 transition-[transform,opacity] duration-200 ${
           visible
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 translate-y-full pointer-events-none'
@@ -117,12 +117,12 @@ export function BottomHud({
         aria-hidden={!visible}
       >
         <div
-          className="border-t backdrop-blur-md px-2 sm:px-6 pt-3"
+          className="border-t px-2 sm:px-6 pt-3"
           style={{
             paddingBottom: 'var(--safe-bottom)',
-            backgroundColor: 'color-mix(in srgb, var(--bg-page) 95%, transparent)',
+            backgroundColor: 'var(--bg-page)',
             borderColor: 'var(--border-hairline)',
-            boxShadow: '0 -10px 30px -18px rgba(0,0,0,0.2)',
+            boxShadow: '0 -4px 16px rgba(0,0,0,0.12)',
           }}
         >
           <div className="max-w-[700px] mx-auto space-y-2.5">

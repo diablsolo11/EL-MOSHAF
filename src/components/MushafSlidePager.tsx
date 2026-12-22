@@ -12,7 +12,6 @@ interface MushafSlidePagerProps {
   onRetry: () => void;
   onPageChange: (page: number) => void;
   onTapPage: () => void;
-  fontSize: number;
   playingSurahNumber: number | null;
   isAudioPlaying: boolean;
   savedBookmarkPage: number | null;
@@ -43,7 +42,6 @@ export function MushafSlidePager({
   onRetry,
   onPageChange,
   onTapPage,
-  fontSize,
   playingSurahNumber,
   isAudioPlaying,
   savedBookmarkPage,
@@ -289,7 +287,6 @@ export function MushafSlidePager({
       <MushafPageView
         page={pageNum}
         ayahs={ayahs}
-        fontSize={fontSize}
         isBookmarkedPage={savedBookmarkPage === pageNum}
         isSurahPlaying={isSurahPlayingOnPage}
       />
@@ -316,11 +313,13 @@ export function MushafSlidePager({
       {/* Next page (enters smoothly from LEFT when swiping RIGHT) */}
       {nextPage && (
         <div
-          className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
+          className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
           style={{
             transform: nextTransform,
             transition,
             direction: 'rtl',
+            willChange: isDragging || animatingTo ? 'transform' : 'auto',
+            contain: 'layout style paint',
           }}
         >
           {renderPageContent(nextPage, false)}
@@ -329,11 +328,13 @@ export function MushafSlidePager({
 
       {/* Current page (center) */}
       <div
-        className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
+        className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
         style={{
           transform: currTransform,
           transition,
           direction: 'rtl',
+          willChange: isDragging || animatingTo ? 'transform' : 'auto',
+          contain: 'layout style paint',
         }}
       >
         {renderPageContent(currentPage, true)}
@@ -342,11 +343,13 @@ export function MushafSlidePager({
       {/* Previous page (enters smoothly from RIGHT when swiping LEFT) */}
       {prevPage && (
         <div
-          className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
+          className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
           style={{
             transform: prevTransform,
             transition,
             direction: 'rtl',
+            willChange: isDragging || animatingTo ? 'transform' : 'auto',
+            contain: 'layout style paint',
           }}
         >
           {renderPageContent(prevPage, false)}

@@ -2,10 +2,18 @@
   "appId": "com.redfox.elmoshaf",
   "appName": "EL-MOSHAF",
   "webDir": "dist",
+  "backgroundColor": "#093b2c",
+  "android": {
+    "backgroundColor": "#093b2c"
+  },
   "server": {
     "androidScheme": "https"
   },
   "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0,
+      "backgroundColor": "#093b2c"
+    },
     "LocalNotifications": {
       "iconColor": "#144534"
     }

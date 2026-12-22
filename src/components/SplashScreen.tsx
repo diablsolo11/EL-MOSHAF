@@ -41,8 +41,7 @@ function RedFoxMark() {
         onError={() => setImgError(true)}
         className="w-full h-full object-contain scale-[2.2] translate-y-[6%] opacity-90"
         style={{
-          filter:
-            'contrast(1.22) brightness(0.84) saturate(0.88) drop-shadow(0 1px 0 rgba(240,217,155,0.24)) drop-shadow(0 -1.5px 1.5px rgba(0,0,0,0.85))',
+          filter: 'contrast(1.18) brightness(0.86) saturate(0.88)',
         }}
       />
     </div>
@@ -54,7 +53,7 @@ function MushafAppIcon() {
   return (
     <svg
       viewBox="0 0 220 220"
-      className="w-36 h-36 sm:w-44 sm:h-44 drop-shadow-[0_18px_36px_rgba(0,0,0,0.45)]"
+      className="w-36 h-36 sm:w-44 sm:h-44"
       aria-hidden="true"
     >
       <defs>
@@ -154,14 +153,14 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
-    // Smooth automatic transition straight into the Mushaf (no tap required)
+    // Smooth automatic transition straight into the Mushaf (no tap required, fast on old phones)
     const exitTimer = window.setTimeout(() => {
       setExiting(true);
-    }, 1850);
+    }, 1500);
 
     const finishTimer = window.setTimeout(() => {
       onFinish();
-    }, 2400);
+    }, 1920);
 
     return () => {
       window.clearTimeout(exitTimer);
@@ -172,13 +171,14 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
   return (
     <div
       role="presentation"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none transition-all duration-500 ease-out ${
-        exiting ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none transition-opacity duration-400 ease-out ${
+        exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       style={{
         minHeight: '100dvh',
-        background:
-          'radial-gradient(circle at 50% 42%, #115f46 0%, #093b2c 48%, #052219 100%)',
+        backgroundColor: '#093b2c',
+        backgroundImage:
+          'radial-gradient(circle at 50% 42%, #115f46 0%, #093b2c 52%, #052219 100%)',
       }}
     >
       {/* Delicate outer rounded hairline gold frame matching safe areas */}

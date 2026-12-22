@@ -18,7 +18,7 @@ const KEYS = {
 };
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
-  theme: 'parchment',
+  theme: 'system',
   readingMode: 'page',
   fontSize: 22,
   reciterId: 'ar.yasserdosari',

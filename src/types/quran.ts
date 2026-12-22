@@ -1,4 +1,4 @@
-export type ThemeMode = 'parchment' | 'sepia' | 'night';
+export type ThemeMode = 'system' | 'parchment' | 'sepia' | 'night';
 
 export type ReadingMode = 'page' | 'surah';
 

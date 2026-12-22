@@ -22,8 +22,8 @@ export const AyahMedallion = memo(function AyahMedallion({
 
   return (
     <span
-      className="inline-flex items-center justify-center align-middle mx-1 relative select-none pointer-events-none"
-      style={{ width: '1.46em', height: '1.46em' }}
+      className="inline-flex items-center justify-center align-middle mx-0.5 relative select-none pointer-events-none"
+      style={{ width: '1.38em', height: '1.38em' }}
       aria-label={`الآية ${number}`}
     >
       <svg viewBox="0 0 36 36" className="w-full h-full" aria-hidden="true">
@@ -76,18 +76,17 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
 
   return (
     <div
-      className="my-2 sm:my-3 select-none pointer-events-none"
+      className="my-1 sm:my-1.5 select-none pointer-events-none"
       aria-label={`سورة ${cleanTitle}`}
     >
       <div
-        className="relative flex items-center justify-between px-3.5 sm:px-7 py-2 sm:py-2.5 border rounded-sm"
+        className="relative flex items-center justify-between px-3 sm:px-5 py-1.5 sm:py-2 border rounded-sm"
         style={{
           borderColor: 'var(--border-frame)',
-          background:
-            'linear-gradient(180deg, var(--accent-brass-soft) 0%, transparent 100%)',
+          backgroundColor: 'var(--accent-brass-soft)',
         }}
       >
-        <svg viewBox="0 0 28 28" className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 opacity-85" aria-hidden="true">
+        <svg viewBox="0 0 28 28" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 opacity-85" aria-hidden="true">
           <rect
             x="6"
             y="6"
@@ -112,13 +111,13 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
 
         <div className="text-center px-2 flex-1 min-w-0">
           <h2
-            className="font-amiri font-bold text-xl sm:text-2xl leading-tight"
+            className="font-amiri font-bold text-lg sm:text-xl leading-tight"
             style={{ color: 'var(--text-ink)' }}
           >
             سُورَةُ {cleanTitle}
           </h2>
           <p
-            className="text-[10px] sm:text-xs mt-0.5 tracking-normal font-ui tabular-nums"
+            className="text-[10px] sm:text-[11px] tracking-normal font-ui tabular-nums"
             style={{ color: 'var(--text-muted)' }}
           >
             <span>{revelationLabel}</span>
@@ -129,7 +128,7 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
           </p>
         </div>
 
-        <svg viewBox="0 0 28 28" className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 opacity-85" aria-hidden="true">
+        <svg viewBox="0 0 28 28" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 opacity-85" aria-hidden="true">
           <rect
             x="6"
             y="6"
@@ -159,7 +158,7 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
 /** Quiet corner bracket ornament for the Mushaf page frame */
 export const FrameDivider = memo(function FrameDivider() {
   return (
-    <div className="flex items-center justify-center gap-3 my-1.5 opacity-70 pointer-events-none" aria-hidden="true">
+    <div className="flex items-center justify-center gap-3 my-1 opacity-70 pointer-events-none" aria-hidden="true">
       <div className="h-px flex-1 max-w-28" style={{ backgroundColor: 'var(--border-frame)' }} />
       <svg viewBox="0 0 24 12" className="w-5 h-2.5">
         <path

@@ -18,6 +18,33 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      html, body, #root {
+        background-color: #093b2c;
+        margin: 0;
+        padding: 0;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('mushaf_settings_v1');
+          var theme = raw ? (JSON.parse(raw).theme || 'system') : 'system';
+          var resolved = theme;
+          if (theme === 'system') {
+            var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            resolved = isDark ? 'night' : 'parchment';
+          }
+          var root = document.documentElement;
+          root.setAttribute('data-theme', resolved);
+          if (resolved === 'night') {
+            root.classList.add('dark');
+          } else {
+            root.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -25,7 +52,7 @@
       rel="stylesheet"
     />
   </head>
-  <body>
+  <body style="background-color:#093b2c;margin:0">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

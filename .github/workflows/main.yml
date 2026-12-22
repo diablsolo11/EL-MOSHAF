@@ -57,6 +57,17 @@ jobs:
               xml = xml.replace("</manifest>", missing.join("\n") + "\n</manifest>");
               fs.writeFileSync(p, xml, "utf8");
             }
+            const stylesPath = "android/app/src/main/res/values/styles.xml";
+            if (fs.existsSync(stylesPath)) {
+              let styles = fs.readFileSync(stylesPath, "utf8");
+              if (!styles.includes("android:windowBackground")) {
+                styles = styles.replace(
+                  /<\/style>/g,
+                  "    <item name=\"android:windowBackground\">#093b2c</item>\n    <item name=\"android:statusBarColor\">#093b2c</item>\n    <item name=\"android:navigationBarColor\">#093b2c</item>\n</style>"
+                );
+                fs.writeFileSync(stylesPath, styles, "utf8");
+              }
+            }
           '
           npx cap sync android
 

@@ -82,7 +82,7 @@
   body,
   #root {
     font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
-    background-color: var(--bg-canvas);
+    background-color: #093b2c;
     color: var(--text-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -92,11 +92,6 @@
     overscroll-behavior: none;
     overscroll-behavior-x: none;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  body {
-    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 200ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 
@@ -115,16 +110,14 @@
 
 .mushaf-sheet {
   background-color: var(--bg-page);
-  box-shadow: var(--shadow-page);
-  background-image:
-    radial-gradient(circle at 50% 0%, rgba(150, 112, 47, 0.035), transparent 60%),
-    radial-gradient(circle at 50% 100%, rgba(20, 69, 52, 0.025), transparent 55%);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  contain: layout style paint;
 }
 
 .mushaf-text-flow {
   text-align: justify;
   text-align-last: center;
-  word-spacing: 0.04em;
+  word-spacing: 0.015em;
 }
 
 .mushaf-ayah-inline {
@@ -279,30 +272,29 @@
 
 .splash-icon-wrap {
   animation:
-    splash-icon-enter 850ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both,
-    splash-icon-breathe 4.4s ease-in-out 1050ms infinite;
+    splash-icon-enter 560ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
 }
 
 .splash-glow {
-  animation: splash-glow-pulse 3.8s ease-in-out infinite;
+  animation: splash-glow-pulse 3.6s ease-in-out infinite;
 }
 
 .splash-title {
-  animation: splash-rise 780ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+  animation: splash-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) 20ms both;
 }
 
 .splash-divider {
-  animation: splash-line-draw 720ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+  animation: splash-line-draw 500ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
 }
 
 .splash-credit {
-  animation: splash-rise 800ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both;
+  animation: splash-rise 540ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both;
 }
 
 .splash-frame {
-  animation: splash-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: splash-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .splash-mote {
-  animation: splash-mote 5s ease-in-out infinite;
+  animation: splash-mote 4.6s ease-in-out infinite;
 }

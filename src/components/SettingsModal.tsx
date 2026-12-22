@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, Minus, Plus, X } from 'lucide-react';
-import { RECITERS, toArabicDigits } from '../data/quranMeta';
+import { Bell, Check, X } from 'lucide-react';
+import { RECITERS } from '../data/quranMeta';
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -18,10 +18,17 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const THEMES: Array<{ id: ThemeMode; label: string; swatch: string; ink: string }> = [
-  { id: 'parchment', label: 'الورق العتيق', swatch: '#fffdf8', ink: '#1b1814' },
-  { id: 'sepia', label: 'وضع البردي', swatch: '#f5ebd7', ink: '#291f15' },
-  { id: 'night', label: 'الليلي', swatch: '#191b1d', ink: '#ece6db' },
+const THEMES: Array<{
+  id: ThemeMode;
+  label: string;
+  swatch: string;
+  ink: string;
+  split?: boolean;
+}> = [
+  { id: 'system', label: 'النظام', swatch: '#fffdf8', ink: '#144534', split: true },
+  { id: 'parchment', label: 'أبيض', swatch: '#fffdf8', ink: '#1b1814' },
+  { id: 'sepia', label: 'دافئ', swatch: '#f5ebd7', ink: '#291f15' },
+  { id: 'night', label: 'أسود', swatch: '#191b1d', ink: '#ece6db' },
 ];
 
 function pad2(n: number): string {
@@ -114,8 +121,6 @@ export function SettingsModal({
     window.setTimeout(() => setTestNotice(null), 2600);
   };
 
-  const clampedFontSize = Math.min(36, Math.max(16, settings.fontSize));
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -162,7 +167,7 @@ export function SettingsModal({
           <h3 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
             مظهر الصفحة
           </h3>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-4 gap-2">
             {THEMES.map((t) => {
               const active = settings.theme === t.id;
               return (
@@ -170,90 +175,34 @@ export function SettingsModal({
                   key={t.id}
                   type="button"
                   onClick={() => onUpdate({ theme: t.id })}
-                  className="flex flex-col items-center gap-2 py-3 px-2 rounded-sm border cursor-pointer transition-colors"
+                  className="flex flex-col items-center gap-1.5 py-2.5 px-1.5 rounded-sm border cursor-pointer transition-colors"
                   style={{
                     borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
                     backgroundColor: active ? 'var(--highlight-ayah)' : 'transparent',
                   }}
                 >
                   <span
-                    className="w-8 h-8 rounded-sm border flex items-center justify-center font-amiri text-sm"
+                    className="w-8 h-8 rounded-sm border flex items-center justify-center font-amiri text-sm overflow-hidden"
                     style={{
-                      backgroundColor: t.swatch,
+                      background: t.split
+                        ? 'linear-gradient(135deg, #fffdf8 50%, #191b1d 50%)'
+                        : t.swatch,
                       color: t.ink,
                       borderColor: 'var(--border-frame)',
                     }}
                   >
-                    ق
+                    {!t.split ? 'ق' : ''}
                   </span>
-                  <span className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text-ink)' }}>
+                  <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-ink)' }}>
                     {t.label}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
-
-        {/* Direct Font Size Control with Live Preview */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-              حجم الخط القرآني
-            </h3>
-            <span className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-              {toArabicDigits(clampedFontSize)}
-            </span>
-          </div>
-
-          <div
-            className="py-2.5 px-3 text-center rounded-sm border overflow-hidden"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-hairline)',
-            }}
-          >
-            <span
-              className="font-quran leading-loose"
-              style={{
-                fontSize: `${clampedFontSize}px`,
-                color: 'var(--text-ink)',
-              }}
-            >
-              بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onUpdate({ fontSize: Math.max(16, clampedFontSize - 2) })}
-              className="w-10 h-10 inline-flex items-center justify-center rounded-sm border cursor-pointer hover:bg-[var(--bg-surface)]"
-              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-ink)' }}
-              aria-label="تصغير الخط"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <input
-              type="range"
-              min={16}
-              max={36}
-              step={2}
-              value={clampedFontSize}
-              onChange={(e) => onUpdate({ fontSize: Number(e.target.value) })}
-              className="flex-1 accent-[var(--accent-primary)] cursor-pointer"
-              aria-label="حجم الخط"
-            />
-            <button
-              type="button"
-              onClick={() => onUpdate({ fontSize: Math.min(36, clampedFontSize + 2) })}
-              className="w-10 h-10 inline-flex items-center justify-center rounded-sm border cursor-pointer hover:bg-[var(--bg-surface)]"
-              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-ink)' }}
-              aria-label="تكبير الخط"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            خيار «النظام» يغيّر المظهر تلقائياً حسب وضع الهاتف (فاتح أو داكن).
+          </p>
         </div>
 
         {/* Reciter Select */}
