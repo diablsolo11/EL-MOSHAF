@@ -88,4 +88,36 @@ const statIconXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_elmoshaf.xml'), statIconXml, 'utf8');
 
-console.log('Android resources and permissions patched successfully.');
+// 6. Enable secure Release signing via GitHub Secrets (never hardcoded)
+const gradlePath = 'android/app/build.gradle';
+if (fs.existsSync(gradlePath)) {
+  let gradle = fs.readFileSync(gradlePath, 'utf8');
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "1.0.0"');
+  if (!gradle.includes('RELEASE_STORE_FILE')) {
+    gradle += `
+// Release signing configured strictly from CI environment variables
+def releaseStorePath = System.getenv("RELEASE_STORE_FILE")
+if (releaseStorePath != null && new File(releaseStorePath).exists()) {
+    android {
+        signingConfigs {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+            }
+        }
+    }
+}
+`;
+    fs.writeFileSync(gradlePath, gradle, 'utf8');
+  }
+}
+
+console.log('Android resources, permissions, and release signing config patched successfully.');
