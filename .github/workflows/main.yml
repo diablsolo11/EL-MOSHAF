@@ -68,27 +68,92 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          CLEAN_B64="$(printf '%s' "$KEYSTORE_B64" | sed 's/^data:[^,]*,//' | tr -d ' \t\r\n')"
+          CLEAN_B64="$(printf '%s' "$KEYSTORE_B64" | sed 's/^data:[^,]*,//' | tr -d ' \t\r\n' | tr '_-' '/+')"
+          REM=$(( ${#CLEAN_B64} % 4 ))
+          if [ "$REM" -eq 2 ]; then
+            CLEAN_B64="${CLEAN_B64}=="
+          elif [ "$REM" -eq 3 ]; then
+            CLEAN_B64="${CLEAN_B64}="
+          fi
           if ! printf '%s' "$CLEAN_B64" | base64 -d > "$RUNNER_TEMP/release.jks"; then
             echo "::error::KEYSTORE_BASE64 is not valid base64"
             exit 1
           fi
-          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$K_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
-            echo "::error::Keystore check failed: $(tr '\n' ' ' < "$RUNNER_TEMP/keytool.log")"
-            echo "### Keystore check failed" >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/keytool.log" >> "$GITHUB_STEP_SUMMARY"
+          KS_SIZE=$(wc -c < "$RUNNER_TEMP/release.jks")
+          MAGIC=$(od -An -tx1 -N4 "$RUNNER_TEMP/release.jks" | tr -d ' \n')
+          KS_FMT="unknown"
+          if [ "$MAGIC" = "feedfeed" ]; then
+            KS_FMT="JKS"
+          elif [[ "$MAGIC" == 3082* || "$MAGIC" == 3081* || "$MAGIC" == 3083* || "$MAGIC" == 3080* ]]; then
+            KS_FMT="PKCS12"
+          fi
+          if [ "$KS_FMT" = "unknown" ] || [ "$KS_SIZE" -lt 100 ]; then
+            echo "::error::Decoded KEYSTORE_BASE64 is not a valid JKS/PKCS12 keystore file (bytes=$KS_SIZE, header=$MAGIC)"
+            echo "### Invalid Keystore File" >> "$GITHUB_STEP_SUMMARY"
+            echo "Decoded size: \`${KS_SIZE}\` bytes, header: \`${MAGIC}\`. Re-encode the \`.jks\` or \`.keystore\` file to Base64." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+          TRIM_KS_PASS="$(printf '%s' "$KS_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          TRIM_ALIAS="$(printf '%s' "$K_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          PASS_MODE="raw"
+
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_PASS > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            if [ "$TRIM_KS_PASS" != "$KS_PASS" ] && KS_PASS_TRY="$TRIM_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_PASS_TRY > "$RUNNER_TEMP/keytool.log" 2>&1; then
+              PASS_MODE="trim"
+            else
+              echo "::error::Keystore password rejected ($KS_FMT, ${KS_SIZE}B): $(tr '\n' ' ' < "$RUNNER_TEMP/keytool.log")"
+              echo "### Keystore check failed ($KS_FMT, ${KS_SIZE} bytes)" >> "$GITHUB_STEP_SUMMARY"
+              cat "$RUNNER_TEMP/keytool.log" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "Verify **KEYSTORE_PASSWORD** matches this keystore file (and has no wrong characters). Note: KEYSTORE_PASSWORD may differ from KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
+
+          if [ "$PASS_MODE" = "trim" ]; then
+            ACTIVE_KS_PASS="$TRIM_KS_PASS"
+          else
+            ACTIVE_KS_PASS="$KS_PASS"
+          fi
+          ALIAS_MODE="raw"
+          if ! KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$K_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            if [ "$TRIM_ALIAS" != "$K_ALIAS" ] && KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$TRIM_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+              ALIAS_MODE="trim"
+            else
+              echo "::error::KEY_ALIAS not found in keystore: $(tr '\n' ' ' < "$RUNNER_TEMP/keytool.log")"
+              echo "### KEY_ALIAS not found in keystore" >> "$GITHUB_STEP_SUMMARY"
+              cat "$RUNNER_TEMP/keytool.log" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
+
           echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "pass_mode=$PASS_MODE" >> "$GITHUB_OUTPUT"
+          echo "alias_mode=$ALIAS_MODE" >> "$GITHUB_OUTPUT"
 
       - name: Build Signed Release AAB & APK (for Google Play & distribution)
         if: steps.keystore.outputs.signed == 'true'
         env:
           RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RAW_KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          RAW_K_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RAW_K_PASS: ${{ secrets.KEY_PASSWORD }}
+          PASS_MODE: ${{ steps.keystore.outputs.pass_mode }}
+          ALIAS_MODE: ${{ steps.keystore.outputs.alias_mode }}
         run: |
+          if [ "$PASS_MODE" = "trim" ]; then
+            export ANDROID_KEYSTORE_PASSWORD="$(printf '%s' "$RAW_KS_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            export ANDROID_KEY_PASSWORD="$(printf '%s' "$RAW_K_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          else
+            export ANDROID_KEYSTORE_PASSWORD="$RAW_KS_PASS"
+            export ANDROID_KEY_PASSWORD="$RAW_K_PASS"
+          fi
+          if [ "$ALIAS_MODE" = "trim" ]; then
+            export ANDROID_KEY_ALIAS="$(printf '%s' "$RAW_K_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          else
+            export ANDROID_KEY_ALIAS="$RAW_K_ALIAS"
+          fi
           chmod +x android/gradlew
           set -o pipefail
           if ! (cd android && ./gradlew bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"); then
