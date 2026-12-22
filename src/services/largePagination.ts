@@ -47,9 +47,9 @@ export function clearLargePaginationCache(): void {
 }
 
 export function getLargeFontMetrics(availW: number): { fontPx: number; lineHeight: number } {
-  // Comfortably large, unmistakable reading size on phones (27–31px) and tablets (up to 36px)
-  const fontPx = Math.min(36, Math.max(27, Math.round(availW * 0.078)));
-  return { fontPx, lineHeight: 1.92 };
+  // Extra-large, crystal-clear low-vision reading size on phones (36–43px) and tablets (up to 48px)
+  const fontPx = Math.min(48, Math.max(36, Math.round(availW * 0.105)));
+  return { fontPx, lineHeight: 1.85 };
 }
 
 function getMeasureHost(): HTMLDivElement | null {
@@ -254,9 +254,10 @@ function buildBalancedSlices(
     const idealLen = Math.round(remainingTokens / remainingSlides);
     const idealEnd = start + idealLen;
 
-    // Require at least ~10 words on this slide and leave enough for remaining slides
-    const minEnd = Math.min(maxFitEnd, start + Math.max(8, Math.floor(idealLen * 0.55)));
-    const maxEnd = Math.min(maxFitEnd, tokens.length - (remainingSlides - 1) * 8);
+    // Keep balanced slides while remaining safe when extra-large font splits a page into 3–6 slides
+    const floorWords = Math.min(6, Math.max(3, Math.floor(idealLen * 0.4)));
+    const minEnd = Math.min(maxFitEnd, start + Math.max(floorWords, Math.floor(idealLen * 0.55)));
+    const maxEnd = Math.min(maxFitEnd, tokens.length - (remainingSlides - 1) * floorWords);
 
     if (maxEnd <= start) return null;
 

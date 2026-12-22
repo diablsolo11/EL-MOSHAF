@@ -276,4 +276,56 @@ if (releaseStorePath != null && new File(releaseStorePath).exists()) {
   }
 }
 
-console.log('Android resources, permissions, and release signing config patched successfully.');
+// 7. Patch MainActivity.java so Android WebView matches web layout identically (no OS textZoom distortion, no overscroll bounce, #093b2c bg)
+function findMainActivity(dir) {
+  if (!fs.existsSync(dir)) return null;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const found = findMainActivity(full);
+      if (found) return found;
+    } else if (entry.isFile() && entry.name === 'MainActivity.java') {
+      return full;
+    }
+  }
+  return null;
+}
+
+const mainActivityPath = findMainActivity('android/app/src/main/java');
+if (mainActivityPath) {
+  let java = fs.readFileSync(mainActivityPath, 'utf8');
+  if (!java.includes('setTextZoom(100)')) {
+    const webViewSetup = [
+      '        if (this.bridge != null && this.bridge.getWebView() != null) {',
+      '            android.webkit.WebView wv = this.bridge.getWebView();',
+      '            wv.getSettings().setTextZoom(100);',
+      '            wv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);',
+      '            wv.setBackgroundColor(android.graphics.Color.parseColor("#093b2c"));',
+      '        }',
+    ].join('\n');
+
+    if (/public\s+void\s+onStart\s*\(\s*\)/.test(java)) {
+      java = java.replace(
+        /(super\.onStart\s*\(\s*\)\s*;)/,
+        `$1\n${webViewSetup}`,
+      );
+    } else {
+      const lastBrace = java.lastIndexOf('}');
+      if (lastBrace !== -1) {
+        const onStartMethod = [
+          '',
+          '    @Override',
+          '    public void onStart() {',
+          '        super.onStart();',
+          webViewSetup,
+          '    }',
+          '',
+        ].join('\n');
+        java = java.slice(0, lastBrace) + onStartMethod + java.slice(lastBrace);
+      }
+    }
+    fs.writeFileSync(mainActivityPath, java, 'utf8');
+  }
+}
+
+console.log('Android resources, permissions, MainActivity, and release signing config patched successfully.');
