@@ -27,7 +27,7 @@ jobs:
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build web app
+      - name: Build web app (includes full offline Quran)
         run: npm run build
 
       - name: Install Capacitor 7 and Local Notifications
@@ -36,7 +36,7 @@ jobs:
       - name: Install rsvg-convert for Android app icons
         run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
 
-      - name: Add Android platform, final icon, status bar logo, and permissions
+      - name: Add Android platform, Mushaf icon, status bar logo, and permissions
         run: |
           if [ ! -d android ]; then
             npx cap add android
@@ -57,17 +57,29 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
-      - name: Decode Release Keystore (if configured in GitHub Secrets)
+      - name: Decode and validate Release Keystore
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "$KEYSTORE_B64" ]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          CLEAN_B64="$(printf '%s' "$KEYSTORE_B64" | sed 's/^data:[^,]*,//' | tr -d ' \t\r\n')"
+          if ! printf '%s' "$CLEAN_B64" | base64 -d > "$RUNNER_TEMP/release.jks"; then
+            echo "::error::KEYSTORE_BASE64 is not valid base64"
+            exit 1
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$K_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            echo "::error::Keystore check failed: $(tr '\n' ' ' < "$RUNNER_TEMP/keytool.log")"
+            echo "### Keystore check failed" >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/keytool.log" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Signed Release AAB & APK (for Google Play & distribution)
         if: steps.keystore.outputs.signed == 'true'
@@ -78,7 +90,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
-          cd android && ./gradlew bundleRelease assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          if ! (cd android && ./gradlew bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"); then
+            LAST_ERR="$(grep -E 'FAILURE:|What went wrong:|> |Exception|Execution failed' "$RUNNER_TEMP/gradle.log" | tail -n 10 | tr '\n' ' ')"
+            echo "::error::Gradle failed: $LAST_ERR"
+            echo "### Gradle Error" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 60 "$RUNNER_TEMP/gradle.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Build Debug APK (fallback until signing secrets are added)
         if: steps.keystore.outputs.signed != 'true'
@@ -88,7 +109,7 @@ jobs:
 
       - name: Clean up temporary keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keytool.log" "$RUNNER_TEMP/gradle.log"
 
       - name: Upload Signed Release AAB (Google Play)
         if: steps.keystore.outputs.signed == 'true'

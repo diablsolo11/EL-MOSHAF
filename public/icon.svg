@@ -1,52 +1,79 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
-      <stop offset="0%" stop-color="#11694d" />
-      <stop offset="65%" stop-color="#094231" />
-      <stop offset="100%" stop-color="#062c21" />
+    <radialGradient id="bg" cx="50%" cy="32%" r="78%">
+      <stop offset="0%" stop-color="#147353" />
+      <stop offset="62%" stop-color="#094231" />
+      <stop offset="100%" stop-color="#05261c" />
     </radialGradient>
     <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#e5c882" />
-      <stop offset="50%" stop-color="#c9a45c" />
-      <stop offset="100%" stop-color="#a8813a" />
+      <stop offset="0%" stop-color="#f2da9a" />
+      <stop offset="50%" stop-color="#cda657" />
+      <stop offset="100%" stop-color="#9e762c" />
+    </linearGradient>
+    <linearGradient id="pageL" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f5ecd6" />
+      <stop offset="78%" stop-color="#fbf5e7" />
+      <stop offset="100%" stop-color="#dfd0ae" />
+    </linearGradient>
+    <linearGradient id="pageR" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#dfd0ae" />
+      <stop offset="22%" stop-color="#fbf5e7" />
+      <stop offset="100%" stop-color="#f5ecd6" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)" />
-  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="url(#gold)" stroke-opacity="0.32" stroke-width="3" />
-  <!-- Illuminated Arch -->
+
+  <!-- Rounded emerald app background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="url(#gold)" stroke-opacity="0.34" stroke-width="3.5" />
+
+  <!-- Subtle radiant gold 8-point crest above the Mushaf -->
+  <g transform="translate(256 122)">
+    <polygon points="0,-24 7,-7 24,0 7,7 0,24 -7,7 -24,0 -7,-7" fill="url(#gold)" />
+    <circle cx="0" cy="0" r="5" fill="#094231" />
+  </g>
+
+  <!-- Ornate leather outer cover / cradle beneath the open Mushaf -->
   <path
-    d="M168 352 V246 C168 188 214 146 256 118 C298 146 344 188 344 246 V352"
-    fill="none"
+    d="M78 216 Q72 216 72 224 V358 Q72 368 82 368 H222 Q242 368 256 382 Q270 368 290 368 H430 Q440 368 440 358 V224 Q440 216 434 216 Z"
+    fill="#06291e"
     stroke="url(#gold)"
     stroke-width="11"
-    stroke-linecap="round"
     stroke-linejoin="round"
   />
-  <!-- Inner Arch highlight -->
+
+  <!-- Left open Quran page -->
   <path
-    d="M188 348 V252 C188 206 223 172 256 148 C289 172 324 206 324 252 V348"
-    fill="none"
+    d="M96 196 Q172 182 256 218 V352 Q174 322 96 340 Z"
+    fill="url(#pageL)"
     stroke="url(#gold)"
-    stroke-opacity="0.5"
-    stroke-width="4"
-    stroke-linecap="round"
-  />
-  <!-- Open Quran (Mushaf) -->
-  <path
-    d="M148 308 C186 298 222 308 256 328 C290 308 326 298 364 308 V364 C326 354 290 364 256 384 C222 364 186 354 148 364 Z"
-    fill="#073225"
-    stroke="url(#gold)"
-    stroke-width="10"
+    stroke-width="6"
     stroke-linejoin="round"
   />
-  <line x1="256" y1="328" x2="256" y2="384" stroke="url(#gold)" stroke-width="8" stroke-linecap="round" />
-  <!-- Subtle Star & Crescent above the Mushaf -->
+
+  <!-- Right open Quran page -->
   <path
-    d="M270 218 A28 28 0 1 1 242 194 A21 21 0 1 0 270 218 Z"
-    fill="url(#gold)"
+    d="M416 196 Q340 182 256 218 V352 Q338 322 416 340 Z"
+    fill="url(#pageR)"
+    stroke="url(#gold)"
+    stroke-width="6"
+    stroke-linejoin="round"
   />
-  <path
-    d="M278 214 L281 223 L290 223 L283 229 L286 238 L278 232 L270 238 L273 229 L266 223 L275 223 Z"
-    fill="url(#gold)"
-  />
+
+  <!-- Left page subtle Quranic frame & script lines -->
+  <path d="M120 226 Q176 218 232 238" fill="none" stroke="#b9934b" stroke-width="6.5" stroke-linecap="round" />
+  <path d="M120 256 Q176 248 232 268" fill="none" stroke="#144534" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round" />
+  <path d="M120 286 Q176 278 232 298" fill="none" stroke="#144534" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round" />
+  <path d="M120 314 Q166 306 214 320" fill="none" stroke="#144534" stroke-opacity="0.55" stroke-width="7" stroke-linecap="round" />
+
+  <!-- Right page subtle Quranic frame & script lines -->
+  <path d="M392 226 Q336 218 280 238" fill="none" stroke="#b9934b" stroke-width="6.5" stroke-linecap="round" />
+  <path d="M392 256 Q336 248 280 268" fill="none" stroke="#144534" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round" />
+  <path d="M392 286 Q336 278 280 298" fill="none" stroke="#144534" stroke-opacity="0.72" stroke-width="7" stroke-linecap="round" />
+  <path d="M392 314 Q346 306 298 320" fill="none" stroke="#144534" stroke-opacity="0.55" stroke-width="7" stroke-linecap="round" />
+
+  <!-- Center spine line -->
+  <line x1="256" y1="216" x2="256" y2="354" stroke="#9e762c" stroke-width="5" stroke-linecap="round" />
+
+  <!-- Classic gold bookmark ribbon draping down from center spine -->
+  <path d="M244 344 H268 V422 L256 408 L244 422 Z" fill="url(#gold)" />
 </svg>

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Bell, Check, X } from 'lucide-react';
-import { RECITERS } from '../data/quranMeta';
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -192,34 +191,6 @@ export function SettingsModal({
           <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             خيار «النظام» يغيّر المظهر تلقائياً حسب وضع الهاتف (فاتح أو داكن).
           </p>
-        </div>
-
-        {/* Reciter Select */}
-        <div className="space-y-2">
-          <label
-            htmlFor="reciter-select"
-            className="block text-xs font-medium"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            القارئ (تلاوة متتابعة تلقائياً)
-          </label>
-          <select
-            id="reciter-select"
-            value={settings.reciterId}
-            onChange={(e) => onUpdate({ reciterId: e.target.value })}
-            className="w-full px-3.5 py-2.5 text-sm rounded-sm border focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-ink)',
-            }}
-          >
-            {RECITERS.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} — {r.style}
-              </option>
-            ))}
-          </select>
         </div>
 
         {/* Reminders & Notifications Section */}

@@ -13,7 +13,6 @@ interface MushafPageViewProps {
   page: number;
   ayahs: QuranAyah[];
   isBookmarkedPage: boolean;
-  isSurahPlaying: boolean;
 }
 
 interface SurahGroup {
@@ -52,7 +51,6 @@ export const MushafPageView = memo(function MushafPageView({
   page,
   ayahs,
   isBookmarkedPage,
-  isSurahPlaying,
 }: MushafPageViewProps) {
   const frameBodyRef = useRef<HTMLDivElement | null>(null);
   const textWrapRef = useRef<HTMLDivElement | null>(null);
@@ -298,10 +296,7 @@ export const MushafPageView = memo(function MushafPageView({
                     return (
                       <span key={ayah.number}>
                         {displayText}
-                        <AyahMedallion
-                          number={ayah.numberInSurah}
-                          isPlaying={isSurahPlaying}
-                        />{' '}
+                        <AyahMedallion number={ayah.numberInSurah} />{' '}
                       </span>
                     );
                   })}

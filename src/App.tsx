@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOTAL_MUSHAF_PAGES, getSurahMeta, toArabicDigits } from './data/quranMeta';
-import { fetchMushafPage, getSurahAudioUrl } from './services/quranApi';
+import { fetchMushafPage } from './services/quranApi';
 import {
   checkWebReminders,
   isNativeNotificationsAvailable,
@@ -37,7 +37,6 @@ import { IndexDrawer, type IndexTab } from './components/IndexDrawer';
 import { MushafSlidePager } from './components/MushafSlidePager';
 import { BottomHud } from './components/BottomHud';
 import { SettingsModal } from './components/SettingsModal';
-import { AudioBar } from './components/AudioBar';
 import { SplashScreen } from './components/SplashScreen';
 import { RemindersPrompt } from './components/RemindersPrompt';
 
@@ -90,11 +89,6 @@ export default function App() {
   const [showRemindersPrompt, setShowRemindersPrompt] = useState(
     () => !loadRemindersPromptSeen(),
   );
-
-  // Full-Surah Audio playback (Play & Stop only + auto-advance to next Surah!)
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playingSurahNumber, setPlayingSurahNumber] = useState<number | null>(null);
-  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -166,26 +160,35 @@ export default function App() {
     updatedAt: Date.now(),
   });
 
+  // Remembers explicitly selected Surah (e.g. Al-Kahf on page 293 where Al-Isra ends at the top)
+  const preferredSurahRef = useRef<number | null>(loadLastRead()?.surahNumber ?? null);
+
   useEffect(() => {
-    const first = pagesData[currentPage]?.[0];
-    const sNum = first?.surah?.number ?? currentSurahNumber;
+    const pageAyahs = pagesData[currentPage];
+    const preferred = preferredSurahRef.current;
+    const matchedPreferred =
+      preferred !== null && pageAyahs?.some((a) => a.surah?.number === preferred);
+    const chosenAyah = matchedPreferred
+      ? pageAyahs?.find((a) => a.surah?.number === preferred)
+      : pageAyahs?.[0];
+    const sNum = chosenAyah?.surah?.number ?? (matchedPreferred ? preferred! : currentSurahNumber);
     const sName =
-      first?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
+      chosenAyah?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
       getSurahMeta(sNum)?.name ??
       '';
     const nextPos: LastReadState = {
       page: currentPage,
       surahNumber: sNum,
       surahName: sName,
-      ayahNumber: first?.number,
-      numberInSurah: first?.numberInSurah,
+      ayahNumber: chosenAyah?.number,
+      numberInSurah: chosenAyah?.numberInSurah,
       updatedAt: Date.now(),
     };
     currentPosRef.current = nextPos;
     saveLastRead(nextPos);
   }, [currentPage, currentSurahNumber, pagesData]);
 
-  // Auto-save reading position immediately & stop background JS/audio on app exit so battery never drains
+  // Auto-save reading position immediately on app exit/background
   useEffect(() => {
     const persistNow = () => {
       saveLastRead({ ...currentPosRef.current, updatedAt: Date.now() });
@@ -199,10 +202,6 @@ export default function App() {
 
     const handlePageExit = () => {
       persistNow();
-      // Release audio playback on full app exit so only scheduled OS reminders remain active
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -281,21 +280,31 @@ export default function App() {
     ensurePageLoaded(currentPage, controller.signal)
       .then((ayahs) => {
         setLoading(false);
-        const first = ayahs[0];
-        if (first) {
-          const sNum = first.surah?.number ?? 1;
+        const preferred = preferredSurahRef.current;
+        const matchedPreferred =
+          preferred !== null && ayahs.some((a) => a.surah?.number === preferred);
+        const chosen = matchedPreferred
+          ? ayahs.find((a) => a.surah?.number === preferred)
+          : ayahs[0];
+
+        if (chosen) {
+          const sNum = chosen.surah?.number ?? 1;
           const sMeta = getSurahMeta(sNum);
           const sName =
-            first.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
+            chosen.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
+          if (!matchedPreferred) {
+            preferredSurahRef.current = null;
+          }
           setCurrentSurahNumber(sNum);
           const nextLast: LastReadState = {
             page: currentPage,
             surahNumber: sNum,
             surahName: sName,
-            ayahNumber: first.number,
-            numberInSurah: first.numberInSurah,
+            ayahNumber: chosen.number,
+            numberInSurah: chosen.numberInSurah,
             updatedAt: Date.now(),
           };
+          currentPosRef.current = nextLast;
           saveLastRead(nextLast);
         }
 
@@ -308,7 +317,7 @@ export default function App() {
       })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
-        setError('تعذر تحميل هذه الصفحة. يرجى التحقق من الاتصال بالإنترنت وإعادة المحاولة.');
+        setError('تعذر تحميل الصفحة حالياً. يرجى إعادة المحاولة.');
         setLoading(false);
       });
 
@@ -325,83 +334,16 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [currentPage, loading, error]);
 
-  // Full-Surah Audio handlers (Play & Stop + Auto-Advance to Next Surah!)
-  const playFullSurah = useCallback(
-    (surahNum: number) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      const safe = Math.max(1, Math.min(114, surahNum));
-      const url = getSurahAudioUrl(safe, settings.reciterId);
-      if (audio.src !== url) {
-        audio.src = url;
-      }
-      setPlayingSurahNumber(safe);
-      audio
-        .play()
-        .then(() => setIsAudioPlaying(true))
-        .catch(() => {
-          setIsAudioPlaying(false);
-          showToast('تعذر تشغيل التلاوة. تحقق من الاتصال بالإنترنت.');
-        });
-    },
-    [settings.reciterId, showToast],
-  );
-
-  const stopAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setIsAudioPlaying(false);
-    setPlayingSurahNumber(null);
-  }, []);
-
-  const handleSurahEnded = useCallback(() => {
-    if (playingSurahNumber !== null && playingSurahNumber < 114) {
-      const nextSurah = playingSurahNumber + 1;
-      const nextMeta = getSurahMeta(nextSurah);
-      playFullSurah(nextSurah);
-      if (nextMeta) {
-        showToast(`الانتقال تلقائياً إلى سورة ${nextMeta.name}`);
-      }
-    } else {
-      stopAudio();
-    }
-  }, [playingSurahNumber, playFullSurah, stopAudio, showToast]);
-
-  const handleToggleSurahAudio = useCallback(
-    (surahNum: number) => {
-      if (isAudioPlaying && playingSurahNumber === surahNum) {
-        stopAudio();
-      } else {
-        playFullSurah(surahNum);
-      }
-    },
-    [isAudioPlaying, playingSurahNumber, playFullSurah, stopAudio],
-  );
-
-  // Switch reciter seamlessly while reciting
-  useEffect(() => {
-    if (playingSurahNumber === null || !audioRef.current) return;
-    const url = getSurahAudioUrl(playingSurahNumber, settings.reciterId);
-    if (audioRef.current.src !== url) {
-      audioRef.current.src = url;
-      if (isAudioPlaying) {
-        audioRef.current.play().catch(() => setIsAudioPlaying(false));
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.reciterId]);
-
   const currentPageAyahs = pagesData[currentPage] ?? [];
 
   const handleSaveBookmark = useCallback(() => {
-    const first = currentPageAyahs[0];
-    const sNum = first?.surah?.number ?? currentSurahNumber;
+    const matched =
+      currentPageAyahs.find((a) => a.surah?.number === currentSurahNumber) ??
+      currentPageAyahs[0];
+    const sNum = matched?.surah?.number ?? currentSurahNumber;
     const sMeta = getSurahMeta(sNum);
     const sName =
-      first?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
+      matched?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
 
     setSavedBookmark({
       page: currentPage,
@@ -425,12 +367,14 @@ export default function App() {
 
   const goToPage = useCallback((page: number) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
+    preferredSurahRef.current = null;
     setCurrentPage(safe);
   }, []);
 
   const goToSurah = useCallback((surahNum: number) => {
     const safe = Math.max(1, Math.min(114, Math.floor(surahNum)));
     const meta = getSurahMeta(safe);
+    preferredSurahRef.current = safe;
     setCurrentSurahNumber(safe);
     if (meta) {
       setCurrentPage(meta.startPage);
@@ -495,12 +439,14 @@ export default function App() {
   }, [currentPage, settingsOpen, indexOpen, goToPage]);
 
   const currentSurahMeta = getSurahMeta(currentSurahNumber);
+  const activeSurahAyah =
+    currentPageAyahs.find((a) => a.surah?.number === currentSurahNumber) ??
+    currentPageAyahs[0];
   const currentSurahName =
-    currentPageAyahs[0]?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
+    activeSurahAyah?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
     currentSurahMeta?.name ??
     '';
-  const currentJuz = currentPageAyahs[0]?.juz ?? currentSurahMeta?.juz ?? 1;
-  const playingSurahMeta = playingSurahNumber ? getSurahMeta(playingSurahNumber) : undefined;
+  const currentJuz = activeSurahAyah?.juz ?? currentSurahMeta?.juz ?? 1;
 
   return (
     <div
@@ -516,15 +462,6 @@ export default function App() {
     >
       {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
 
-      {/* Hidden Full-Surah Audio Element (auto-advances to next Surah on end!) */}
-      <audio
-        ref={audioRef}
-        preload="none"
-        onEnded={handleSurahEnded}
-        onPause={() => setIsAudioPlaying(false)}
-        onPlay={() => setIsAudioPlaying(true)}
-      />
-
       {/* Full-Screen Slide-Only Mushaf Reading Area */}
       <main className="flex-1 min-h-0 w-full overflow-hidden">
         <MushafSlidePager
@@ -535,8 +472,6 @@ export default function App() {
           onRetry={() => setReloadToken((n) => n + 1)}
           onPageChange={goToPage}
           onTapPage={handleTapPage}
-          playingSurahNumber={playingSurahNumber}
-          isAudioPlaying={isAudioPlaying}
           savedBookmarkPage={savedBookmark?.page ?? null}
         />
       </main>
@@ -548,7 +483,6 @@ export default function App() {
         currentSurahName={currentSurahName}
         currentJuz={currentJuz}
         savedBookmark={savedBookmark}
-        isSurahPlaying={Boolean(isAudioPlaying && playingSurahNumber === currentSurahNumber)}
         toastMessage={toastMessage}
         onOpenSurahs={() => {
           setIndexTab('surahs');
@@ -560,7 +494,6 @@ export default function App() {
           setIndexOpen(true);
           setHudVisible(false);
         }}
-        onToggleAudio={() => handleToggleSurahAudio(currentSurahNumber)}
         onSaveBookmark={handleSaveBookmark}
         onGoToBookmark={handleGoToBookmark}
         onOpenSettings={() => {
@@ -600,17 +533,6 @@ export default function App() {
         <RemindersPrompt
           isOpen={showRemindersPrompt}
           onAccept={handleAcceptReminders}
-        />
-      )}
-
-      {playingSurahNumber !== null && (
-        <AudioBar
-          surahName={playingSurahMeta?.name ?? currentSurahName}
-          reciterId={settings.reciterId}
-          isPlaying={isAudioPlaying}
-          liftForHud={hudVisible}
-          onPlay={() => playFullSurah(playingSurahNumber)}
-          onStop={stopAudio}
         />
       )}
     </div>

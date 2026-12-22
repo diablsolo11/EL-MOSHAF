@@ -12,8 +12,6 @@ interface MushafSlidePagerProps {
   onRetry: () => void;
   onPageChange: (page: number) => void;
   onTapPage: () => void;
-  playingSurahNumber: number | null;
-  isAudioPlaying: boolean;
   savedBookmarkPage: number | null;
 }
 
@@ -42,8 +40,6 @@ export function MushafSlidePager({
   onRetry,
   onPageChange,
   onTapPage,
-  playingSurahNumber,
-  isAudioPlaying,
   savedBookmarkPage,
 }: MushafSlidePagerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -278,17 +274,11 @@ export function MushafSlidePager({
       );
     }
 
-    const pageSurah = ayahs[0]?.surah?.number;
-    const isSurahPlayingOnPage = Boolean(
-      isAudioPlaying && playingSurahNumber !== null && pageSurah === playingSurahNumber,
-    );
-
     return (
       <MushafPageView
         page={pageNum}
         ayahs={ayahs}
         isBookmarkedPage={savedBookmarkPage === pageNum}
-        isSurahPlaying={isSurahPlayingOnPage}
       />
     );
   };

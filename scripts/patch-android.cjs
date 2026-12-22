@@ -62,7 +62,7 @@ fs.writeFileSync(
   'utf8',
 );
 
-// 5. Monochrome white status bar notification icon (replaces exclamation mark)
+// 5. Monochrome white status bar notification icon (bold open Mushaf silhouette!)
 const drawableDir = 'android/app/src/main/res/drawable';
 fs.mkdirSync(drawableDir, { recursive: true });
 const statIconXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -72,18 +72,14 @@ const statIconXml = `<?xml version="1.0" encoding="utf-8"?>
     android:viewportWidth="512"
     android:viewportHeight="512">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="26"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M158,340 V236 C158,176 208,132 256,102 C304,132 354,176 354,236 V340" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M68,162 Q156,140 248,186 V362 Q158,322 68,348 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M276,216 A38,38 0 1,1 236,184 A28,28 0 1,0 276,216 Z" />
+        android:pathData="M444,162 Q356,140 264,186 V362 Q354,322 444,348 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M128,312 C174,298 218,312 256,338 C294,312 338,298 384,312 V390 C338,376 294,390 256,416 C218,390 174,376 128,390 Z" />
+        android:pathData="M242,366 H270 V438 L256,422 L242,438 Z" />
 </vector>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_elmoshaf.xml'), statIconXml, 'utf8');

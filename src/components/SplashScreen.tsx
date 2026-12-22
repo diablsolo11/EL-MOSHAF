@@ -30,103 +30,86 @@ function RedFoxMark() {
   );
 }
 
-/** Central illuminated Mushaf app icon inside a luminous rounded squircle */
+/** Central open Mushaf app icon matching the official launcher icon */
 function MushafAppIcon() {
   return (
     <svg
-      viewBox="0 0 220 220"
+      viewBox="0 0 512 512"
       className="w-36 h-36 sm:w-44 sm:h-44"
       aria-hidden="true"
     >
       <defs>
-        <radialGradient id="sqBg" cx="50%" cy="30%" r="78%">
-          <stop offset="0%" stopColor="#147a58" />
-          <stop offset="58%" stopColor="#0a4c37" />
-          <stop offset="100%" stopColor="#063124" />
+        <radialGradient id="sqBg" cx="50%" cy="32%" r="78%">
+          <stop offset="0%" stopColor="#147353" />
+          <stop offset="62%" stopColor="#094231" />
+          <stop offset="100%" stopColor="#05261c" />
         </radialGradient>
         <linearGradient id="iconGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#f0d99b" />
-          <stop offset="52%" stopColor="#c9a45c" />
-          <stop offset="100%" stopColor="#a67e36" />
+          <stop offset="0%" stopColor="#f2da9a" />
+          <stop offset="50%" stopColor="#cda657" />
+          <stop offset="100%" stopColor="#9e762c" />
+        </linearGradient>
+        <linearGradient id="spPageL" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#f5ecd6" />
+          <stop offset="78%" stopColor="#fbf5e7" />
+          <stop offset="100%" stopColor="#dfd0ae" />
+        </linearGradient>
+        <linearGradient id="spPageR" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#dfd0ae" />
+          <stop offset="22%" stopColor="#fbf5e7" />
+          <stop offset="100%" stopColor="#f5ecd6" />
         </linearGradient>
       </defs>
 
-      {/* Rounded squircle body */}
-      <rect x="6" y="6" width="208" height="208" rx="48" fill="url(#sqBg)" />
+      <rect width="512" height="512" rx="112" fill="url(#sqBg)" />
       <rect
-        x="7"
-        y="7"
-        width="206"
-        height="206"
-        rx="47"
+        x="24"
+        y="24"
+        width="464"
+        height="464"
+        rx="92"
         fill="none"
         stroke="url(#iconGold)"
-        strokeOpacity="0.45"
-        strokeWidth="1.5"
+        strokeOpacity="0.34"
+        strokeWidth="3.5"
       />
 
-      {/* Sacred Mihrab Arch framing the Quran */}
+      <g transform="translate(256 122)">
+        <polygon points="0,-24 7,-7 24,0 7,7 0,24 -7,7 -24,0 -7,-7" fill="url(#iconGold)" />
+        <circle cx="0" cy="0" r="5" fill="#094231" />
+      </g>
+
       <path
-        d="M68 154 V104 C68 78 88 60 110 47 C132 60 152 78 152 104 V154"
-        fill="none"
+        d="M78 216 Q72 216 72 224 V358 Q72 368 82 368 H222 Q242 368 256 382 Q270 368 290 368 H430 Q440 368 440 358 V224 Q440 216 434 216 Z"
+        fill="#06291e"
         stroke="url(#iconGold)"
-        strokeWidth="4.4"
-        strokeLinecap="round"
+        strokeWidth="11"
         strokeLinejoin="round"
       />
       <path
-        d="M78 151 V107 C78 87 93 72 110 61 C127 72 142 87 142 107 V151"
-        fill="none"
+        d="M96 196 Q172 182 256 218 V352 Q174 322 96 340 Z"
+        fill="url(#spPageL)"
         stroke="url(#iconGold)"
-        strokeOpacity="0.45"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-
-      {/* Crescent & Star */}
-      <path
-        d="M117 95 A14 14 0 1 1 102 82 A10.5 10.5 0 1 0 117 95 Z"
-        fill="url(#iconGold)"
-      />
-      <path
-        d="M121 91 L122.7 95.8 L127.8 95.8 L123.7 98.8 L125.3 103.6 L121 100.6 L116.7 103.6 L118.3 98.8 L114.2 95.8 L119.3 95.8 Z"
-        fill="url(#iconGold)"
-      />
-
-      {/* Open Quran (Mushaf) resting gracefully */}
-      <path
-        d="M57 134 C76 129 94 134 110 144 C126 134 144 129 163 134 V162 C144 157 126 162 110 172 C94 162 76 157 57 162 Z"
-        fill="#062e22"
-        stroke="url(#iconGold)"
-        strokeWidth="4"
+        strokeWidth="6"
         strokeLinejoin="round"
       />
-      <line
-        x1="110"
-        y1="144"
-        x2="110"
-        y2="172"
-        stroke="url(#iconGold)"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-      />
-      {/* Delicate gold page line accents */}
       <path
-        d="M69 144 C81 142 93 145 101 150 M69 152 C81 150 93 153 101 158"
-        fill="none"
+        d="M416 196 Q340 182 256 218 V352 Q338 322 416 340 Z"
+        fill="url(#spPageR)"
         stroke="url(#iconGold)"
-        strokeOpacity="0.45"
-        strokeWidth="1.6"
-        strokeLinecap="round"
+        strokeWidth="6"
+        strokeLinejoin="round"
       />
-      <path
-        d="M151 144 C139 142 127 145 119 150 M151 152 C139 150 127 153 119 158"
-        fill="none"
-        stroke="url(#iconGold)"
-        strokeOpacity="0.45"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
+      <path d="M120 226 Q176 218 232 238" fill="none" stroke="#b9934b" strokeWidth="6.5" strokeLinecap="round" />
+      <path d="M120 256 Q176 248 232 268" fill="none" stroke="#144534" strokeOpacity="0.72" strokeWidth="7" strokeLinecap="round" />
+      <path d="M120 286 Q176 278 232 298" fill="none" stroke="#144534" strokeOpacity="0.72" strokeWidth="7" strokeLinecap="round" />
+      <path d="M120 314 Q166 306 214 320" fill="none" stroke="#144534" strokeOpacity="0.55" strokeWidth="7" strokeLinecap="round" />
+      <path d="M392 226 Q336 218 280 238" fill="none" stroke="#b9934b" strokeWidth="6.5" strokeLinecap="round" />
+      <path d="M392 256 Q336 248 280 268" fill="none" stroke="#144534" strokeOpacity="0.72" strokeWidth="7" strokeLinecap="round" />
+      <path d="M392 286 Q336 278 280 298" fill="none" stroke="#144534" strokeOpacity="0.72" strokeWidth="7" strokeLinecap="round" />
+      <path d="M392 314 Q346 306 298 320" fill="none" stroke="#144534" strokeOpacity="0.55" strokeWidth="7" strokeLinecap="round" />
+      <line x1="256" y1="216" x2="256" y2="354" stroke="#9e762c" strokeWidth="5" strokeLinecap="round" />
+      <path d="M244 344 H268 V422 L256 408 L244 422 Z" fill="url(#iconGold)" />
     </svg>
   );
 }
