@@ -56,7 +56,7 @@ export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
             className="text-sm leading-relaxed"
             style={{ color: 'var(--text-secondary)' }}
           >
-            يحتوي التطبيق على تنبيهات يومية مهمة تحتاج إلى التفعيل لتصلك في وقتها تلقائياً:
+            يحتاج التطبيق إلى إذن التنبيهات وتحديد موقعك بدقة لحساب وقت الفجر وتنبيهك في موعده تلقائياً:
           </p>
         </div>
 

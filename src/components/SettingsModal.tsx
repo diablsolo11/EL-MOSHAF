@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Bell, Check, MapPin, RotateCcw, X } from 'lucide-react';
 import {
+  PRESET_CITIES,
   calculateAfterFajrReminder,
   formatClock,
   requestGpsPrayerLocation,
   resolvePrayerLocation,
+  setPresetCityLocation,
   type PrayerLocation,
 } from '../services/fajrTime';
 import {
@@ -170,12 +172,40 @@ export function SettingsModal({
           },
         });
       }
-      setTestNotice(`تم تحديث توقيت الفجر (${formatClock(info.fajrHour, info.fajrMinute)})`);
+      setTestNotice(`تم تحديد موقعك بدقة (${updated.label}) · الفجر ${formatClock(info.fajrHour, info.fajrMinute)}`);
     } else {
-      setTestNotice(`يتم الحساب تلقائياً حسب المنطقة (${prayerLoc.label})`);
+      setTestNotice('تعذر جلب GPS الآن — يمكنك اختيار ولايتك أو مدينتك يدوياً أدناه');
     }
+    window.setTimeout(() => setTestNotice(null), 3200);
+  };
+
+  const handleSelectCity = (cityId: string) => {
+    if (!cityId) return;
+    const updated = setPresetCityLocation(cityId);
+    if (!updated) return;
+    setPrayerLoc(updated);
+    const info = calculateAfterFajrReminder(new Date(), 15, updated);
+    onUpdateReminders({
+      ...reminders,
+      afterFajr: {
+        ...reminders.afterFajr,
+        hour: info.hour,
+        minute: info.minute,
+        autoFajr: true,
+      },
+    });
+    setTestNotice(`تم ضبط الفجر على ${updated.label} (${formatClock(info.fajrHour, info.fajrMinute)})`);
     window.setTimeout(() => setTestNotice(null), 2800);
   };
+
+  const selectedCityId =
+    PRESET_CITIES.find(
+      (c) =>
+        Math.abs(c.lat - prayerLoc.lat) < 0.005 &&
+        Math.abs(c.lng - prayerLoc.lng) < 0.005,
+    )?.id ?? '';
+
+  const cityGroups = Array.from(new Set(PRESET_CITIES.map((c) => c.group)));
 
   return (
     <div
@@ -422,29 +452,79 @@ export function SettingsModal({
                   </div>
 
                   {isFajrRow && (
-                    <div className="flex items-center gap-3 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={handleRefreshLocation}
-                        disabled={locLoading}
-                        className="inline-flex items-center gap-1 cursor-pointer hover:underline disabled:opacity-50"
-                        style={{ color: 'var(--accent-primary)' }}
-                      >
-                        <MapPin className="w-3 h-3" />
-                        <span>{locLoading ? 'جارٍ تحديد الموقع...' : 'تحديث الموقع للفجر'}</span>
-                      </button>
-
-                      {!isAutoFajr && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <button
                           type="button"
-                          onClick={handleResetAutoFajr}
-                          className="inline-flex items-center gap-1 cursor-pointer hover:underline"
-                          style={{ color: 'var(--accent-brass)' }}
+                          onClick={handleRefreshLocation}
+                          disabled={locLoading}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm border cursor-pointer hover:border-[var(--accent-primary)] disabled:opacity-50"
+                          style={{
+                            borderColor: 'var(--border-hairline)',
+                            backgroundColor: 'var(--bg-elevated)',
+                            color: 'var(--accent-primary)',
+                          }}
                         >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>إعادة للضبط التلقائي</span>
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>{locLoading ? 'جارٍ تحديد GPS...' : 'تحديد موقعي بدقة (GPS)'}</span>
                         </button>
-                      )}
+
+                        {!isAutoFajr && (
+                          <button
+                            type="button"
+                            onClick={handleResetAutoFajr}
+                            className="inline-flex items-center gap-1 cursor-pointer hover:underline"
+                            style={{ color: 'var(--accent-brass)' }}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>إعادة للتلقائي</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor="fajr-city-select"
+                          className="text-[11px] shrink-0"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          الولاية / المدينة:
+                        </label>
+                        <select
+                          id="fajr-city-select"
+                          value={selectedCityId}
+                          onChange={(e) => handleSelectCity(e.target.value)}
+                          className="flex-1 min-w-0 px-2 py-1.5 text-xs rounded-sm border focus:outline-none focus:border-[var(--accent-primary)]"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-hairline)',
+                            color: 'var(--text-ink)',
+                          }}
+                        >
+                          <option value="">
+                            {prayerLoc.source === 'gps'
+                              ? `GPS دقيق (${prayerLoc.label})`
+                              : 'اختر ولايتك أو مدينتك'}
+                          </option>
+                          {cityGroups.map((grp) => (
+                            <optgroup key={grp} label={grp}>
+                              {PRESET_CITIES.filter((c) => c.group === grp).map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+
+                      <p
+                        className="text-[10px] tabular-nums"
+                        dir="ltr"
+                        style={{ color: 'var(--text-muted)', textAlign: 'right' }}
+                      >
+                        {prayerLoc.lat.toFixed(2)}°, {prayerLoc.lng.toFixed(2)}° · {prayerLoc.source === 'gps' ? 'GPS' : prayerLoc.source === 'city' ? 'مدينة محددة' : 'منطقة زمنية'}
+                      </p>
                     </div>
                   )}
                 </div>

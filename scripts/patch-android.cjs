@@ -12,6 +12,8 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.RECEIVE_BOOT_COMPLETED',
     'android.permission.WAKE_LOCK',
     'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_FINE_LOCATION',
   ];
   const missing = perms
     .filter((perm) => !xml.includes(perm))
@@ -299,6 +301,7 @@ if (mainActivityPath) {
       '        if (this.bridge != null && this.bridge.getWebView() != null) {',
       '            android.webkit.WebView wv = this.bridge.getWebView();',
       '            wv.getSettings().setTextZoom(100);',
+      '            wv.getSettings().setGeolocationEnabled(true);',
       '            wv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);',
       '            wv.setBackgroundColor(android.graphics.Color.parseColor("#093b2c"));',
       '        }',

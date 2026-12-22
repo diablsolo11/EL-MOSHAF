@@ -20,6 +20,11 @@ import {
   syncScheduledReminders,
 } from './services/notifications';
 import {
+  calculateAfterFajrReminder,
+  requestGpsPrayerLocation,
+  silentlyRefreshGpsIfGranted,
+} from './services/fajrTime';
+import {
   loadLastRead,
   loadReadPages,
   loadReminders,
@@ -282,6 +287,30 @@ export default function App() {
     };
   }, [reminders]);
 
+  // Silently refresh exact GPS coordinates on launch only if user already granted permission
+  useEffect(() => {
+    let alive = true;
+    silentlyRefreshGpsIfGranted().then((loc) => {
+      if (!alive || !loc) return;
+      const info = calculateAfterFajrReminder(new Date(), 15, loc);
+      setReminders((prev) => {
+        if (prev.afterFajr.autoFajr === false) return prev;
+        return {
+          ...prev,
+          afterFajr: {
+            ...prev.afterFajr,
+            hour: info.hour,
+            minute: info.minute,
+            autoFajr: true,
+          },
+        };
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));
     const ayahs = await fetchMushafPage(safe, signal);
@@ -456,16 +485,28 @@ export default function App() {
     setShowRemindersPrompt(false);
 
     const perm = await requestNotificationPermission();
+    const gpsLoc = await requestGpsPrayerLocation();
+    const fajrInfo = calculateAfterFajrReminder(new Date(), 15, gpsLoc ?? undefined);
+
     if (perm === 'granted') {
       const enabledConfig: RemindersConfig = {
         kahfFriday: { ...reminders.kahfFriday, enabled: true },
         dailyWird: { ...reminders.dailyWird, enabled: true },
-        afterFajr: { ...reminders.afterFajr, enabled: true },
+        afterFajr: {
+          enabled: true,
+          hour: fajrInfo.hour,
+          minute: fajrInfo.minute,
+          autoFajr: true,
+        },
       };
       setReminders(enabledConfig);
       saveReminders(enabledConfig);
       await syncScheduledReminders(enabledConfig);
-      showToast('تم تفعيل تنبيهات الكهف والورد وبعد الفجر');
+      showToast(
+        gpsLoc
+          ? `تم تفعيل التنبيهات وضبط الفجر بدقة (${gpsLoc.label})`
+          : 'تم تفعيل تنبيهات الكهف والورد وبعد الفجر',
+      );
     } else if (perm === 'denied') {
       showToast('لم يُمنح إذن الإشعارات بعد');
     } else {
