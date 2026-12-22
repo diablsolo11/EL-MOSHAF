@@ -28,7 +28,9 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build web app (includes full offline Quran)
-        run: npm run build
+        run: |
+          npm run build
+          rm -rf dist/assets/aistudio
 
       - name: Install Capacitor 7 and Local Notifications
         run: npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
@@ -116,31 +118,46 @@ jobs:
           else
             ACTIVE_KS_PASS="$KS_PASS"
           fi
-          ALIAS_MODE="raw"
-          if ! KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$K_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
-            if [ "$TRIM_ALIAS" != "$K_ALIAS" ] && KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$TRIM_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
-              ALIAS_MODE="trim"
+          KS_CHECK="$ACTIVE_KS_PASS" keytool -list -J-Duser.language=en -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK > "$RUNNER_TEMP/aliases.log" 2>&1 || true
+          FOUND_ALIASES="$(grep 'PrivateKeyEntry' "$RUNNER_TEMP/aliases.log" | sed -E 's/, [A-Za-z]{3} [0-9]{1,2}, [0-9]{4}, PrivateKeyEntry.*$//' || true)"
+          ALIAS_COUNT="$(printf '%s\n' "$FOUND_ALIASES" | grep -c . || true)"
+
+          RESOLVED_ALIAS=""
+          if KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$K_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            RESOLVED_ALIAS="$K_ALIAS"
+          elif [ "$TRIM_ALIAS" != "$K_ALIAS" ] && KS_CHECK="$ACTIVE_KS_PASS" keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_CHECK -alias "$TRIM_ALIAS" > "$RUNNER_TEMP/keytool.log" 2>&1; then
+            RESOLVED_ALIAS="$TRIM_ALIAS"
+          else
+            # Try case-insensitive match against existing PrivateKeyEntry aliases
+            CI_MATCH="$(printf '%s\n' "$FOUND_ALIASES" | awk -v target="$(printf '%s' "$TRIM_ALIAS" | tr '[:upper:]' '[:lower:]')" 'tolower($0) == target { print; exit }')"
+            if [ -n "$CI_MATCH" ]; then
+              RESOLVED_ALIAS="$CI_MATCH"
+              echo "::warning::KEY_ALIAS matched case-insensitively inside keystore."
+            elif [ "$ALIAS_COUNT" -eq 1 ]; then
+              RESOLVED_ALIAS="$FOUND_ALIASES"
+              echo "::warning::KEY_ALIAS did not match; automatically using the only PrivateKeyEntry alias in this keystore."
             else
-              echo "::error::KEY_ALIAS not found in keystore: $(tr '\n' ' ' < "$RUNNER_TEMP/keytool.log")"
+              echo "::error::KEY_ALIAS not found in keystore (found $ALIAS_COUNT private key entries). Check build summary."
               echo "### KEY_ALIAS not found in keystore" >> "$GITHUB_STEP_SUMMARY"
-              cat "$RUNNER_TEMP/keytool.log" >> "$GITHUB_STEP_SUMMARY"
+              echo "Found **$ALIAS_COUNT** PrivateKeyEntry alias(es):" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              cat "$RUNNER_TEMP/aliases.log" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
           fi
 
+          printf '%s' "$RESOLVED_ALIAS" > "$RUNNER_TEMP/resolved_alias.txt"
           echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "pass_mode=$PASS_MODE" >> "$GITHUB_OUTPUT"
-          echo "alias_mode=$ALIAS_MODE" >> "$GITHUB_OUTPUT"
 
       - name: Build Signed Release AAB & APK (for Google Play & distribution)
         if: steps.keystore.outputs.signed == 'true'
         env:
           RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
           RAW_KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
-          RAW_K_ALIAS: ${{ secrets.KEY_ALIAS }}
           RAW_K_PASS: ${{ secrets.KEY_PASSWORD }}
           PASS_MODE: ${{ steps.keystore.outputs.pass_mode }}
-          ALIAS_MODE: ${{ steps.keystore.outputs.alias_mode }}
         run: |
           if [ "$PASS_MODE" = "trim" ]; then
             export ANDROID_KEYSTORE_PASSWORD="$(printf '%s' "$RAW_KS_PASS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
@@ -149,11 +166,7 @@ jobs:
             export ANDROID_KEYSTORE_PASSWORD="$RAW_KS_PASS"
             export ANDROID_KEY_PASSWORD="$RAW_K_PASS"
           fi
-          if [ "$ALIAS_MODE" = "trim" ]; then
-            export ANDROID_KEY_ALIAS="$(printf '%s' "$RAW_K_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-          else
-            export ANDROID_KEY_ALIAS="$RAW_K_ALIAS"
-          fi
+          export ANDROID_KEY_ALIAS="$(cat "$RUNNER_TEMP/resolved_alias.txt")"
           chmod +x android/gradlew
           set -o pipefail
           if ! (cd android && ./gradlew bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"); then
@@ -174,21 +187,31 @@ jobs:
 
       - name: Clean up temporary keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keytool.log" "$RUNNER_TEMP/gradle.log"
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keytool.log" "$RUNNER_TEMP/aliases.log" "$RUNNER_TEMP/resolved_alias.txt" "$RUNNER_TEMP/gradle.log"
+
+      - name: Verify generated Release outputs
+        if: steps.keystore.outputs.signed == 'true'
+        run: |
+          echo "=== Release Bundle ==="
+          ls -lh android/app/build/outputs/bundle/release/ || true
+          echo "=== Release APK ==="
+          ls -lh android/app/build/outputs/apk/release/ || true
 
       - name: Upload Signed Release AAB (Google Play)
         if: steps.keystore.outputs.signed == 'true'
         uses: actions/upload-artifact@v5
         with:
           name: EL-MOSHAF-RELEASE-AAB
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
 
       - name: Upload Signed Release APK
         if: steps.keystore.outputs.signed == 'true'
         uses: actions/upload-artifact@v5
         with:
           name: EL-MOSHAF-RELEASE-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
       - name: Upload Debug APK
         if: steps.keystore.outputs.signed != 'true'
