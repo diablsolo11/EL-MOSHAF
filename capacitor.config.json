@@ -1,0 +1,14 @@
+{
+  "appId": "com.redfox.elmoshaf",
+  "appName": "EL-MOSHAF",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#144534"
+    }
+  }
+}

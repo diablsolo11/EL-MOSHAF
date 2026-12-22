@@ -3,52 +3,64 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { TOTAL_MUSHAF_PAGES, getSurahMeta, toArabicDigits } from './data/quranMeta';
+import { fetchMushafPage, getSurahAudioUrl } from './services/quranApi';
 import {
-  TOTAL_MUSHAF_PAGES,
-  getSurahMeta,
-  stripLeadingBasmala,
-  toArabicDigits,
-} from './data/quranMeta';
+  checkWebReminders,
+  requestNotificationPermission,
+  syncScheduledReminders,
+} from './services/notifications';
 import {
-  fetchMushafPage,
-  fetchPageTafsirMap,
-  fetchSurah,
-  getAyahAudioUrl,
-} from './services/quranApi';
-import {
-  loadBookmarks,
   loadLastRead,
   loadReadPages,
+  loadReminders,
+  loadRemindersPromptSeen,
   loadSavedBookmark,
   loadSettings,
-  saveBookmarks,
   saveLastRead,
   saveReadPages,
+  saveReminders,
+  saveRemindersPromptSeen,
   saveSavedBookmark,
   saveSettings,
 } from './services/storage';
 import type {
-  BookmarkItem,
   LastReadState,
   QuranAyah,
   ReaderSettings,
+  RemindersConfig,
   SavedBookmark,
 } from './types/quran';
 import { IndexDrawer, type IndexTab } from './components/IndexDrawer';
 import { MushafSlidePager } from './components/MushafSlidePager';
-import { SurahListView } from './components/SurahListView';
 import { BottomHud } from './components/BottomHud';
-import { AyahSheet } from './components/AyahSheet';
 import { SettingsModal } from './components/SettingsModal';
 import { AudioBar } from './components/AudioBar';
 import { SplashScreen } from './components/SplashScreen';
+import { RemindersPrompt } from './components/RemindersPrompt';
+
+/** Keep at most ±6 pages around the current page in RAM so mobile devices stay fast & cool */
+function trimPageCache(
+  prev: Record<number, QuranAyah[]>,
+  centerPage: number,
+): Record<number, QuranAyah[]> {
+  const keys = Object.keys(prev);
+  if (keys.length <= 14) return prev;
+  const next: Record<number, QuranAyah[]> = {};
+  for (const k of keys) {
+    const p = Number(k);
+    if (Math.abs(p - centerPage) <= 6) {
+      next[p] = prev[p];
+    }
+  }
+  return next;
+}
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings());
-  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => loadBookmarks());
+  const [reminders, setReminders] = useState<RemindersConfig>(() => loadReminders());
   const [savedBookmark, setSavedBookmark] = useState<SavedBookmark | null>(() =>
     loadSavedBookmark(),
   );
@@ -59,22 +71,13 @@ export default function App() {
     () => loadLastRead()?.surahNumber ?? 1,
   );
 
-  // Dictionary of loaded Mushaf pages for seamless instant swiping
+  // Bounded in-memory cache of Mushaf pages for smooth, low-RAM swiping
   const [pagesData, setPagesData] = useState<Record<number, QuranAyah[]>>({});
-  const [tafsirMaps, setTafsirMaps] = useState<Record<number, Record<number, string>>>({});
-  const [surahData, setSurahData] = useState<{
-    ayahs: QuranAyah[];
-    name: string;
-    englishName: string;
-    revelationType: 'Meccan' | 'Medinan';
-    numberOfAyahs: number;
-  } | null>(null);
-
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState<number>(0);
 
-  // Hidden-until-tap HUD state (strictly false on launch!)
+  // Hidden-until-tap HUD state (strictly hidden on launch)
   const [hudVisible, setHudVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -83,13 +86,13 @@ export default function App() {
   const [indexOpen, setIndexOpen] = useState(false);
   const [indexTab, setIndexTab] = useState<IndexTab>('surahs');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showRemindersPrompt, setShowRemindersPrompt] = useState(
+    () => !loadRemindersPromptSeen(),
+  );
 
-  // Ayah selection
-  const [selectedAyah, setSelectedAyah] = useState<QuranAyah | null>(null);
-
-  // Audio playback
+  // Full-Surah Audio playback (Play & Stop only + auto-advance to next Surah!)
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playingAyah, setPlayingAyah] = useState<QuranAyah | null>(null);
+  const [playingSurahNumber, setPlayingSurahNumber] = useState<number | null>(null);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
 
   const showToast = useCallback((message: string) => {
@@ -121,10 +124,6 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    saveBookmarks(bookmarks);
-  }, [bookmarks]);
-
-  useEffect(() => {
     saveSavedBookmark(savedBookmark);
   }, [savedBookmark]);
 
@@ -132,18 +131,35 @@ export default function App() {
     saveReadPages(readPages);
   }, [readPages]);
 
-  // Helper to fetch and cache a page inside React state
+  // Persist & schedule native exact reminders whenever config changes
+  useEffect(() => {
+    saveReminders(reminders);
+    syncScheduledReminders(reminders);
+
+    const anyEnabled =
+      reminders.kahfFriday.enabled ||
+      reminders.dailyWird.enabled ||
+      reminders.afterFajr.enabled;
+    if (!anyEnabled) return;
+
+    // Lightweight check on Web only (native Android uses AlarmManager with 0% background CPU)
+    checkWebReminders(reminders);
+    const id = window.setInterval(() => checkWebReminders(reminders), 60_000);
+    return () => window.clearInterval(id);
+  }, [reminders]);
+
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));
     const ayahs = await fetchMushafPage(safe, signal);
-    setPagesData((prev) => (prev[safe] ? prev : { ...prev, [safe]: ayahs }));
+    setPagesData((prev) => {
+      if (prev[safe]) return prev;
+      return trimPageCache({ ...prev, [safe]: ayahs }, safe);
+    });
     return ayahs;
   }, []);
 
-  // Load current page and prefetch adjacent pages for instant swiping
+  // Load current page & prefetch adjacent pages for instant slide transitions
   useEffect(() => {
-    if (settings.readingMode !== 'page') return;
-
     const controller = new AbortController();
     const alreadyHave = Boolean(pagesData[currentPage]?.length);
     if (!alreadyHave) {
@@ -172,7 +188,6 @@ export default function App() {
           saveLastRead(nextLast);
         }
 
-        // Prefetch neighboring pages so slide transitions never flicker
         if (currentPage < TOTAL_MUSHAF_PAGES) {
           ensurePageLoaded(currentPage + 1).catch(() => {});
         }
@@ -188,159 +203,88 @@ export default function App() {
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, settings.readingMode, reloadToken]);
+  }, [currentPage, reloadToken]);
 
   // Quietly mark page as read after spending 2 seconds on it
   useEffect(() => {
-    if (settings.readingMode !== 'page' || loading || error) return;
+    if (loading || error) return;
     const timer = window.setTimeout(() => {
       setReadPages((prev) => (prev.includes(currentPage) ? prev : [...prev, currentPage]));
     }, 2000);
     return () => clearTimeout(timer);
-  }, [currentPage, settings.readingMode, loading, error]);
+  }, [currentPage, loading, error]);
 
-  // Fetch inline Tafsir map for current page only when toggled on
-  useEffect(() => {
-    if (settings.readingMode !== 'page' || !settings.showInlineTranslation) return;
-    if (tafsirMaps[currentPage]) return;
-    const controller = new AbortController();
-    fetchPageTafsirMap(currentPage, controller.signal)
-      .then((map) => setTafsirMaps((prev) => ({ ...prev, [currentPage]: map })))
-      .catch(() => {});
-    return () => controller.abort();
-  }, [currentPage, settings.readingMode, settings.showInlineTranslation, tafsirMaps]);
-
-  // Fetch Surah data when in 'surah' mode
-  useEffect(() => {
-    if (settings.readingMode !== 'surah') return;
-
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-
-    fetchSurah(currentSurahNumber, controller.signal)
-      .then((data) => {
-        setSurahData(data);
-        setLoading(false);
-        const first = data.ayahs[0];
-        if (first) {
-          const cleanName = data.name.replace(/^سُورَةُ\s*/u, '').trim();
-          setCurrentPage(first.page);
-          saveLastRead({
-            page: first.page,
-            surahNumber: currentSurahNumber,
-            surahName: cleanName,
-            ayahNumber: first.number,
-            numberInSurah: first.numberInSurah,
-            updatedAt: Date.now(),
-          });
-        }
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        setError('تعذر تحميل السورة. يرجى التحقق من الاتصال بالإنترنت وإعادة المحاولة.');
-        setLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [currentSurahNumber, settings.readingMode, reloadToken]);
-
-  const currentPageAyahs = pagesData[currentPage] ?? [];
-  const activeAyahList = useMemo(
-    () => (settings.readingMode === 'page' ? currentPageAyahs : surahData?.ayahs ?? []),
-    [settings.readingMode, currentPageAyahs, surahData],
-  );
-
-  // Audio playback helpers
-  const startAudioForAyah = useCallback(
-    (ayah: QuranAyah) => {
+  // Full-Surah Audio handlers (Play & Stop + Auto-Advance to Next Surah!)
+  const playFullSurah = useCallback(
+    (surahNum: number) => {
       const audio = audioRef.current;
       if (!audio) return;
-      const url = getAyahAudioUrl(ayah.number, settings.reciterId);
+      const safe = Math.max(1, Math.min(114, surahNum));
+      const url = getSurahAudioUrl(safe, settings.reciterId);
       if (audio.src !== url) {
         audio.src = url;
       }
-      setPlayingAyah(ayah);
+      setPlayingSurahNumber(safe);
       audio
         .play()
         .then(() => setIsAudioPlaying(true))
-        .catch(() => setIsAudioPlaying(false));
+        .catch(() => {
+          setIsAudioPlaying(false);
+          showToast('تعذر تشغيل التلاوة. تحقق من الاتصال بالإنترنت.');
+        });
     },
-    [settings.reciterId],
+    [settings.reciterId, showToast],
   );
 
+  const stopAudio = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    setIsAudioPlaying(false);
+    setPlayingSurahNumber(null);
+  }, []);
+
+  const handleSurahEnded = useCallback(() => {
+    if (playingSurahNumber !== null && playingSurahNumber < 114) {
+      const nextSurah = playingSurahNumber + 1;
+      const nextMeta = getSurahMeta(nextSurah);
+      playFullSurah(nextSurah);
+      if (nextMeta) {
+        showToast(`الانتقال تلقائياً إلى سورة ${nextMeta.name}`);
+      }
+    } else {
+      stopAudio();
+    }
+  }, [playingSurahNumber, playFullSurah, stopAudio, showToast]);
+
+  const handleToggleSurahAudio = useCallback(
+    (surahNum: number) => {
+      if (isAudioPlaying && playingSurahNumber === surahNum) {
+        stopAudio();
+      } else {
+        playFullSurah(surahNum);
+      }
+    },
+    [isAudioPlaying, playingSurahNumber, playFullSurah, stopAudio],
+  );
+
+  // Switch reciter seamlessly while reciting
   useEffect(() => {
-    if (!playingAyah || !audioRef.current) return;
-    const url = getAyahAudioUrl(playingAyah.number, settings.reciterId);
+    if (playingSurahNumber === null || !audioRef.current) return;
+    const url = getSurahAudioUrl(playingSurahNumber, settings.reciterId);
     if (audioRef.current.src !== url) {
-      const wasPlaying = isAudioPlaying;
       audioRef.current.src = url;
-      if (wasPlaying) {
+      if (isAudioPlaying) {
         audioRef.current.play().catch(() => setIsAudioPlaying(false));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.reciterId]);
 
-  const handlePlayToggleAyah = useCallback(
-    (ayah: QuranAyah) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      if (playingAyah?.number === ayah.number) {
-        if (isAudioPlaying) {
-          audio.pause();
-          setIsAudioPlaying(false);
-        } else {
-          audio
-            .play()
-            .then(() => setIsAudioPlaying(true))
-            .catch(() => setIsAudioPlaying(false));
-        }
-      } else {
-        startAudioForAyah(ayah);
-      }
-    },
-    [playingAyah, isAudioPlaying, startAudioForAyah],
-  );
+  const currentPageAyahs = pagesData[currentPage] ?? [];
 
-  const handleNextAudioAyah = useCallback(() => {
-    if (!playingAyah) return;
-    const idx = activeAyahList.findIndex((a) => a.number === playingAyah.number);
-    if (idx !== -1 && idx + 1 < activeAyahList.length) {
-      startAudioForAyah(activeAyahList[idx + 1]);
-    } else if (settings.readingMode === 'page' && currentPage < TOTAL_MUSHAF_PAGES) {
-      const nextP = currentPage + 1;
-      setCurrentPage(nextP);
-      ensurePageLoaded(nextP)
-        .then((nextAyahs) => {
-          if (nextAyahs[0]) {
-            startAudioForAyah(nextAyahs[0]);
-          }
-        })
-        .catch(() => setIsAudioPlaying(false));
-    } else {
-      setIsAudioPlaying(false);
-    }
-  }, [playingAyah, activeAyahList, settings.readingMode, currentPage, startAudioForAyah, ensurePageLoaded]);
-
-  const handlePrevAudioAyah = useCallback(() => {
-    if (!playingAyah) return;
-    const idx = activeAyahList.findIndex((a) => a.number === playingAyah.number);
-    if (idx > 0) {
-      startAudioForAyah(activeAyahList[idx - 1]);
-    }
-  }, [playingAyah, activeAyahList, startAudioForAyah]);
-
-  const handleCloseAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = '';
-    }
-    setIsAudioPlaying(false);
-    setPlayingAyah(null);
-  }, []);
-
-  // Direct single-bookmark actions requested by the user
   const handleSaveBookmark = useCallback(() => {
     const first = currentPageAyahs[0];
     const sNum = first?.surah?.number ?? currentSurahNumber;
@@ -348,13 +292,12 @@ export default function App() {
     const sName =
       first?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
 
-    const bm: SavedBookmark = {
+    setSavedBookmark({
       page: currentPage,
       surahNumber: sNum,
       surahName: sName,
       updatedAt: Date.now(),
-    };
-    setSavedBookmark(bm);
+    });
     showToast(`تم حفظ العلامة عند صفحة ${toArabicDigits(currentPage)}`);
   }, [currentPage, currentPageAyahs, currentSurahNumber, showToast]);
 
@@ -363,117 +306,82 @@ export default function App() {
       showToast('لا توجد علامة محفوظة بعد');
       return;
     }
-    setSettings((prev) => (prev.readingMode === 'page' ? prev : { ...prev, readingMode: 'page' }));
     setCurrentPage(savedBookmark.page);
     setCurrentSurahNumber(savedBookmark.surahNumber);
     setHudVisible(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
     showToast(`انتقلت إلى العلامة · صفحة ${toArabicDigits(savedBookmark.page)}`);
   }, [savedBookmark, showToast]);
 
-  // Per-ayah note/bookmark handlers for AyahSheet
-  const handleToggleAyahBookmark = useCallback(
-    (ayah: QuranAyah, note?: string) => {
-      setBookmarks((prev) => {
-        const existing = prev.find((b) => b.ayahNumber === ayah.number);
-        if (existing) {
-          return prev.filter((b) => b.ayahNumber !== ayah.number);
-        }
-        const sNum = ayah.surah?.number ?? currentSurahNumber;
-        const sMeta = getSurahMeta(sNum);
-        const sName =
-          ayah.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? sMeta?.name ?? '';
-        const snippet = stripLeadingBasmala(ayah.text, sNum, ayah.numberInSurah);
-        return [
-          {
-            id: `bm_${ayah.number}`,
-            surahNumber: sNum,
-            surahName: sName,
-            ayahNumber: ayah.number,
-            numberInSurah: ayah.numberInSurah,
-            page: ayah.page,
-            textSnippet: snippet,
-            note: note || undefined,
-            createdAt: Date.now(),
-          },
-          ...prev,
-        ];
-      });
-    },
-    [currentSurahNumber],
-  );
-
-  const handleUpdateBookmarkNote = useCallback((bookmarkId: string, note: string) => {
-    setBookmarks((prev) =>
-      prev.map((b) => (b.id === bookmarkId ? { ...b, note: note || undefined } : b)),
-    );
-  }, []);
-
-  // Navigation
   const goToPage = useCallback((page: number) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
-    setSettings((prev) => (prev.readingMode === 'page' ? prev : { ...prev, readingMode: 'page' }));
     setCurrentPage(safe);
-    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const goToSurah = useCallback(
-    (surahNum: number) => {
-      const safe = Math.max(1, Math.min(114, Math.floor(surahNum)));
-      const meta = getSurahMeta(safe);
-      setCurrentSurahNumber(safe);
-      if (settings.readingMode === 'page' && meta) {
-        setCurrentPage(meta.startPage);
-      }
-      setHudVisible(false);
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    },
-    [settings.readingMode],
-  );
+  const goToSurah = useCallback((surahNum: number) => {
+    const safe = Math.max(1, Math.min(114, Math.floor(surahNum)));
+    const meta = getSurahMeta(safe);
+    setCurrentSurahNumber(safe);
+    if (meta) {
+      setCurrentPage(meta.startPage);
+    }
+    setHudVisible(false);
+  }, []);
 
-  // Subtle RTL keyboard arrow support (no buttons!)
+  const handleTapPage = useCallback(() => {
+    setHudVisible((v) => !v);
+  }, []);
+
+  const handleSplashFinish = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
+  const handleAcceptReminders = useCallback(async () => {
+    saveRemindersPromptSeen(true);
+    setShowRemindersPrompt(false);
+
+    const perm = await requestNotificationPermission();
+    if (perm === 'granted') {
+      const enabledConfig: RemindersConfig = {
+        kahfFriday: { ...reminders.kahfFriday, enabled: true },
+        dailyWird: { ...reminders.dailyWird, enabled: true },
+        afterFajr: { ...reminders.afterFajr, enabled: true },
+      };
+      setReminders(enabledConfig);
+      saveReminders(enabledConfig);
+      await syncScheduledReminders(enabledConfig);
+      showToast('تم تفعيل تنبيهات الكهف والورد وبعد الفجر');
+    } else if (perm === 'denied') {
+      showToast('لم يُمنح إذن الإشعارات بعد');
+    } else {
+      showToast('المتصفح الحالي لا يدعم الإشعارات');
+    }
+  }, [reminders, showToast]);
+
+  // Keyboard arrow navigation (RTL)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.key === 'Escape') {
-        setSelectedAyah(null);
         setSettingsOpen(false);
         setIndexOpen(false);
         setHudVisible(false);
         return;
       }
 
-      if (selectedAyah || settingsOpen || indexOpen) return;
+      if (settingsOpen || indexOpen) return;
 
-      if (settings.readingMode === 'page') {
-        if (e.key === 'ArrowLeft' && currentPage < TOTAL_MUSHAF_PAGES) {
-          goToPage(currentPage + 1);
-        } else if (e.key === 'ArrowRight' && currentPage > 1) {
-          goToPage(currentPage - 1);
-        }
-      } else {
-        if (e.key === 'ArrowLeft' && currentSurahNumber < 114) {
-          goToSurah(currentSurahNumber + 1);
-        } else if (e.key === 'ArrowRight' && currentSurahNumber > 1) {
-          goToSurah(currentSurahNumber - 1);
-        }
+      if (e.key === 'ArrowLeft' && currentPage < TOTAL_MUSHAF_PAGES) {
+        goToPage(currentPage + 1);
+      } else if (e.key === 'ArrowRight' && currentPage > 1) {
+        goToPage(currentPage - 1);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    currentPage,
-    currentSurahNumber,
-    settings.readingMode,
-    selectedAyah,
-    settingsOpen,
-    indexOpen,
-    goToPage,
-    goToSurah,
-  ]);
+  }, [currentPage, settingsOpen, indexOpen, goToPage]);
 
   const currentSurahMeta = getSurahMeta(currentSurahNumber);
   const currentSurahName =
@@ -481,115 +389,56 @@ export default function App() {
     currentSurahMeta?.name ??
     '';
   const currentJuz = currentPageAyahs[0]?.juz ?? currentSurahMeta?.juz ?? 1;
-  const selectedBookmark = selectedAyah
-    ? bookmarks.find((b) => b.ayahNumber === selectedAyah.number)
-    : undefined;
+  const playingSurahMeta = playingSurahNumber ? getSurahMeta(playingSurahNumber) : undefined;
 
   return (
     <div
-      className="min-h-screen flex flex-col relative"
-      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-ink)' }}
+      className="h-[100dvh] w-full overflow-hidden flex flex-col relative select-none"
+      style={{
+        backgroundColor: 'var(--bg-canvas)',
+        color: 'var(--text-ink)',
+        paddingTop: 'var(--safe-top)',
+        paddingBottom: 'var(--safe-bottom)',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
+      }}
     >
-      {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
+      {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
 
-      {/* Hidden Audio Element */}
+      {/* Hidden Full-Surah Audio Element (auto-advances to next Surah on end!) */}
       <audio
         ref={audioRef}
         preload="none"
-        onEnded={handleNextAudioAyah}
+        onEnded={handleSurahEnded}
         onPause={() => setIsAudioPlaying(false)}
         onPlay={() => setIsAudioPlaying(true)}
       />
 
-      {/* Full-Screen Immersive Reading Canvas (Zero permanent chrome!) */}
-      <main className="flex-1 w-full flex flex-col justify-center">
-        {settings.readingMode === 'page' ? (
-          <MushafSlidePager
-            currentPage={currentPage}
-            pagesData={pagesData}
-            loadingCurrent={loading}
-            errorCurrent={error}
-            onRetry={() => setReloadToken((n) => n + 1)}
-            onPageChange={(page) => setCurrentPage(page)}
-            onTapPage={() => setHudVisible((v) => !v)}
-            fontSize={settings.fontSize}
-            selectedAyahNumber={selectedAyah?.number ?? null}
-            playingAyahNumber={playingAyah?.number ?? null}
-            bookmarks={bookmarks}
-            savedBookmarkPage={savedBookmark?.page ?? null}
-            onSelectAyah={(ayah) => setSelectedAyah(ayah)}
-            tafsirMaps={tafsirMaps}
-            showInlineTafsir={settings.showInlineTranslation}
-          />
-        ) : (
-          <div
-            className="w-full px-2 sm:px-5 py-3 sm:py-5 cursor-pointer"
-            onClick={(e) => {
-              if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
-              setHudVisible((v) => !v);
-            }}
-          >
-            {loading ? (
-              <div
-                className="mushaf-sheet mx-auto w-full max-w-[820px] min-h-[calc(100svh-2rem)] rounded-sm border flex flex-col items-center justify-center gap-3"
-                style={{ borderColor: 'var(--border-hairline)' }}
-              >
-                <Loader2
-                  className="w-6 h-6 animate-spin"
-                  style={{ color: 'var(--accent-primary)' }}
-                />
-                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                  جارٍ تحميل السورة...
-                </p>
-              </div>
-            ) : error ? (
-              <div
-                className="mushaf-sheet mx-auto w-full max-w-[820px] min-h-[420px] rounded-sm border flex flex-col items-center justify-center gap-4 px-6 text-center"
-                style={{ borderColor: 'var(--border-hairline)' }}
-              >
-                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  {error}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setReloadToken((n) => n + 1)}
-                  className="px-5 py-2 text-sm font-medium rounded-sm cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--accent-primary)',
-                    color: 'var(--accent-on-primary)',
-                  }}
-                >
-                  إعادة المحاولة
-                </button>
-              </div>
-            ) : surahData ? (
-              <SurahListView
-                surahNumber={currentSurahNumber}
-                surahName={surahData.name}
-                revelationType={surahData.revelationType}
-                ayahCount={surahData.numberOfAyahs}
-                ayahs={surahData.ayahs}
-                fontSize={settings.fontSize}
-                selectedAyahNumber={selectedAyah?.number ?? null}
-                playingAyahNumber={playingAyah?.number ?? null}
-                isAudioPlaying={isAudioPlaying}
-                bookmarks={bookmarks}
-                onSelectAyah={(ayah) => setSelectedAyah(ayah)}
-                onPlayAyah={handlePlayToggleAyah}
-                onToggleBookmark={(ayah) => handleToggleAyahBookmark(ayah)}
-              />
-            ) : null}
-          </div>
-        )}
+      {/* Full-Screen Slide-Only Mushaf Reading Area */}
+      <main className="flex-1 min-h-0 w-full overflow-hidden">
+        <MushafSlidePager
+          currentPage={currentPage}
+          pagesData={pagesData}
+          loadingCurrent={loading}
+          errorCurrent={error}
+          onRetry={() => setReloadToken((n) => n + 1)}
+          onPageChange={goToPage}
+          onTapPage={handleTapPage}
+          fontSize={settings.fontSize}
+          playingSurahNumber={playingSurahNumber}
+          isAudioPlaying={isAudioPlaying}
+          savedBookmarkPage={savedBookmark?.page ?? null}
+        />
       </main>
 
-      {/* Hidden-until-tap Bottom Icon Bar & Quiet Top Strip */}
+      {/* Hidden-until-tap Bottom Icon Dock & Safe-Area Top Strip */}
       <BottomHud
         visible={hudVisible}
         currentPage={currentPage}
         currentSurahName={currentSurahName}
         currentJuz={currentJuz}
         savedBookmark={savedBookmark}
+        isSurahPlaying={Boolean(isAudioPlaying && playingSurahNumber === currentSurahNumber)}
         toastMessage={toastMessage}
         onOpenSurahs={() => {
           setIndexTab('surahs');
@@ -601,6 +450,7 @@ export default function App() {
           setIndexOpen(true);
           setHudVisible(false);
         }}
+        onToggleAudio={() => handleToggleSurahAudio(currentSurahNumber)}
         onSaveBookmark={handleSaveBookmark}
         onGoToBookmark={handleGoToBookmark}
         onOpenSettings={() => {
@@ -627,35 +477,30 @@ export default function App() {
         onSelectSurah={goToSurah}
       />
 
-      <AyahSheet
-        ayah={selectedAyah}
-        bookmark={selectedBookmark}
-        isPlaying={Boolean(
-          selectedAyah && playingAyah?.number === selectedAyah.number && isAudioPlaying,
-        )}
-        onClose={() => setSelectedAyah(null)}
-        onPlayToggle={handlePlayToggleAyah}
-        onToggleBookmark={handleToggleAyahBookmark}
-        onUpdateBookmarkNote={handleUpdateBookmarkNote}
-      />
-
       <SettingsModal
         isOpen={settingsOpen}
         settings={settings}
+        reminders={reminders}
         onUpdate={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+        onUpdateReminders={setReminders}
         onClose={() => setSettingsOpen(false)}
       />
 
-      {playingAyah && (
+      {!showSplash && (
+        <RemindersPrompt
+          isOpen={showRemindersPrompt}
+          onAccept={handleAcceptReminders}
+        />
+      )}
+
+      {playingSurahNumber !== null && (
         <AudioBar
-          ayah={playingAyah}
+          surahName={playingSurahMeta?.name ?? currentSurahName}
           reciterId={settings.reciterId}
           isPlaying={isAudioPlaying}
           liftForHud={hudVisible}
-          onTogglePlay={() => handlePlayToggleAyah(playingAyah)}
-          onPrevAyah={handlePrevAudioAyah}
-          onNextAyah={handleNextAudioAyah}
-          onClose={handleCloseAudio}
+          onPlay={() => playFullSurah(playingSurahNumber)}
+          onStop={stopAudio}
         />
       )}
     </div>

@@ -1,0 +1,96 @@
+import { Bell } from 'lucide-react';
+
+interface RemindersPromptProps {
+  isOpen: boolean;
+  onAccept: () => void;
+}
+
+/**
+ * Clean first-entry banner asking the user to tap «فهمت» to activate
+ * all Quran reminders directly in one click (no phone settings trip required).
+ */
+export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reminders-prompt-title"
+    >
+      {/* Subtle scrim */}
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" aria-hidden="true" />
+
+      {/* Quiet archival card */}
+      <div
+        className="relative z-10 w-full max-w-sm rounded-sm border p-6 text-center space-y-5"
+        style={{
+          backgroundColor: 'var(--bg-page)',
+          borderColor: 'var(--border-frame)',
+          boxShadow: 'var(--shadow-page)',
+        }}
+      >
+        <div
+          className="w-12 h-12 mx-auto rounded-full flex items-center justify-center border"
+          style={{
+            backgroundColor: 'var(--accent-brass-soft)',
+            borderColor: 'var(--accent-brass)',
+          }}
+          aria-hidden="true"
+        >
+          <Bell className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+        </div>
+
+        <div className="space-y-2">
+          <h2
+            id="reminders-prompt-title"
+            className="font-amiri font-bold text-2xl leading-snug"
+            style={{ color: 'var(--text-ink)' }}
+          >
+            تفعيل التنبيهات
+          </h2>
+          <p
+            className="text-sm leading-relaxed"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            يحتوي التطبيق على تنبيهات يومية مهمة تحتاج إلى التفعيل لتصلك في وقتها تلقائياً:
+          </p>
+        </div>
+
+        <div
+          className="text-xs space-y-2 py-3 border-y text-right"
+          style={{
+            borderColor: 'var(--border-hairline)',
+            color: 'var(--text-ink)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">سورة الكهف</span>
+            <span style={{ color: 'var(--text-muted)' }}>كل جمعة · ٠٩:٠٠</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">الورد اليومي</span>
+            <span style={{ color: 'var(--text-muted)' }}>يومياً · ٢٠:٠٠</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">قراءة بعد الفجر</span>
+            <span style={{ color: 'var(--text-muted)' }}>يومياً · ٠٥:٣٠</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onAccept}
+          className="w-full py-3 px-6 text-sm font-semibold rounded-sm cursor-pointer transition-colors"
+          style={{
+            backgroundColor: 'var(--accent-primary)',
+            color: 'var(--accent-on-primary)',
+          }}
+        >
+          فهمت
+        </button>
+      </div>
+    </div>
+  );
+}

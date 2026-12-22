@@ -4,7 +4,9 @@ import {
   BookmarkPlus,
   BookOpen,
   Layers,
+  Play,
   SlidersHorizontal,
+  Square,
 } from 'lucide-react';
 import { TOTAL_MUSHAF_PAGES, toArabicDigits } from '../data/quranMeta';
 import type { SavedBookmark } from '../types/quran';
@@ -15,9 +17,11 @@ interface BottomHudProps {
   currentSurahName: string;
   currentJuz: number;
   savedBookmark: SavedBookmark | null;
+  isSurahPlaying: boolean;
   toastMessage: string | null;
   onOpenSurahs: () => void;
   onOpenJuz: () => void;
+  onToggleAudio: () => void;
   onSaveBookmark: () => void;
   onGoToBookmark: () => void;
   onOpenSettings: () => void;
@@ -30,9 +34,11 @@ export function BottomHud({
   currentSurahName,
   currentJuz,
   savedBookmark,
+  isSurahPlaying,
   toastMessage,
   onOpenSurahs,
   onOpenJuz,
+  onToggleAudio,
   onSaveBookmark,
   onGoToBookmark,
   onOpenSettings,
@@ -42,7 +48,7 @@ export function BottomHud({
 
   return (
     <>
-      {/* Quiet Top Info Strip (hidden until page tap) */}
+      {/* Quiet Top Info Strip (safe-area aware, hidden until tap) */}
       <div
         className={`fixed top-0 inset-x-0 z-40 transition-all duration-200 ${
           visible
@@ -52,9 +58,10 @@ export function BottomHud({
         aria-hidden={!visible}
       >
         <div
-          className="border-b backdrop-blur-md px-4 py-3"
+          className="border-b backdrop-blur-md px-4 pb-3"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-page) 92%, transparent)',
+            paddingTop: 'var(--safe-top)',
+            backgroundColor: 'color-mix(in srgb, var(--bg-page) 94%, transparent)',
             borderColor: 'var(--border-hairline)',
           }}
         >
@@ -77,10 +84,11 @@ export function BottomHud({
         </div>
       </div>
 
-      {/* Transient Feedback Notice (Save / Jump Bookmark) */}
+      {/* Transient Feedback Notice */}
       {toastMessage && (
         <div
-          className="fixed top-16 inset-x-4 z-50 flex justify-center pointer-events-none"
+          className="fixed inset-x-4 z-50 flex justify-center pointer-events-none"
+          style={{ top: 'calc(var(--safe-top) + 3.25rem)' }}
           role="status"
           aria-live="polite"
         >
@@ -109,16 +117,17 @@ export function BottomHud({
         aria-hidden={!visible}
       >
         <div
-          className="border-t backdrop-blur-md px-3 sm:px-6 pt-3 pb-4 sm:pb-5"
+          className="border-t backdrop-blur-md px-2 sm:px-6 pt-3"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-page) 94%, transparent)',
+            paddingBottom: 'var(--safe-bottom)',
+            backgroundColor: 'color-mix(in srgb, var(--bg-page) 95%, transparent)',
             borderColor: 'var(--border-hairline)',
             boxShadow: '0 -10px 30px -18px rgba(0,0,0,0.2)',
           }}
         >
-          <div className="max-w-[680px] mx-auto space-y-3">
-            {/* Silent Page Slider (no prev/next buttons) */}
-            <div className="flex items-center gap-3 px-1">
+          <div className="max-w-[700px] mx-auto space-y-2.5">
+            {/* Silent Page Slider */}
+            <div className="flex items-center gap-3 px-2">
               <span
                 className="text-[11px] tabular-nums w-8 text-right shrink-0"
                 style={{ color: 'var(--text-muted)' }}
@@ -142,34 +151,61 @@ export function BottomHud({
               </span>
             </div>
 
-            {/* 5 Icon Controls */}
-            <div className="grid grid-cols-5 gap-1">
+            {/* 6 Clean Icon Controls */}
+            <div className="flex items-stretch justify-between gap-0.5 sm:gap-1">
               <button
                 type="button"
                 onClick={onOpenSurahs}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="السور"
               >
                 <BookOpen className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">السور</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">السور</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenJuz}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="الأجزاء"
               >
                 <Layers className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">الأجزاء</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">الأجزاء</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleAudio}
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                style={{
+                  color: isSurahPlaying ? 'var(--accent-primary)' : 'var(--text-ink)',
+                }}
+                aria-label={isSurahPlaying ? 'إيقاف التلاوة' : 'تشغيل السورة كاملة'}
+              >
+                {isSurahPlaying ? (
+                  <Square
+                    className="w-4 h-4"
+                    fill="currentColor"
+                    style={{ color: 'var(--accent-primary)' }}
+                  />
+                ) : (
+                  <Play
+                    className="w-5 h-5"
+                    fill="currentColor"
+                    style={{ color: 'var(--accent-primary)' }}
+                  />
+                )}
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">
+                  {isSurahPlaying ? 'إيقاف' : 'تشغيل'}
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={onSaveBookmark}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{
                   color: isCurrentBookmarked ? 'var(--accent-brass)' : 'var(--text-ink)',
                 }}
@@ -180,14 +216,14 @@ export function BottomHud({
                 ) : (
                   <BookmarkPlus className="w-5 h-5" style={{ color: 'var(--accent-brass)' }} />
                 )}
-                <span className="text-[11px] font-medium whitespace-nowrap">حفظ العلامة</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">حفظ العلامة</span>
               </button>
 
               <button
                 type="button"
                 onClick={onGoToBookmark}
                 disabled={!savedBookmark}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40 disabled:cursor-not-allowed min-h-[52px]"
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40 disabled:cursor-not-allowed min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="انتقال إلى العلامة"
               >
@@ -196,7 +232,7 @@ export function BottomHud({
                   style={{ color: savedBookmark ? 'var(--accent-brass)' : 'var(--text-muted)' }}
                   fill={savedBookmark ? 'currentColor' : 'none'}
                 />
-                <span className="text-[11px] font-medium whitespace-nowrap">
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">
                   {savedBookmark ? `إلى ص ${toArabicDigits(savedBookmark.page)}` : 'إلى العلامة'}
                 </span>
               </button>
@@ -204,12 +240,12 @@ export function BottomHud({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="الإعدادات"
               >
                 <SlidersHorizontal className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">الإعدادات</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">الإعدادات</span>
               </button>
             </div>
           </div>

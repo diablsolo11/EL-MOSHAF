@@ -1,40 +1,38 @@
-import { ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-react';
-import { RECITERS, toArabicDigits } from '../data/quranMeta';
-import type { QuranAyah } from '../types/quran';
+import { Play, Square } from 'lucide-react';
+import { RECITERS } from '../data/quranMeta';
 
 interface AudioBarProps {
-  ayah: QuranAyah;
+  surahName: string;
   reciterId: string;
   isPlaying: boolean;
   liftForHud?: boolean;
-  onTogglePlay: () => void;
-  onPrevAyah: () => void;
-  onNextAyah: () => void;
-  onClose: () => void;
+  onPlay: () => void;
+  onStop: () => void;
 }
 
+/** Minimal full-Surah audio player with strictly Play and Stop controls */
 export function AudioBar({
-  ayah,
+  surahName,
   reciterId,
   isPlaying,
   liftForHud = false,
-  onTogglePlay,
-  onPrevAyah,
-  onNextAyah,
-  onClose,
+  onPlay,
+  onStop,
 }: AudioBarProps) {
   const reciter = RECITERS.find((r) => r.id === reciterId) ?? RECITERS[0];
-  const surahName = ayah.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ?? '';
 
   return (
     <div
-      className={`fixed inset-x-4 z-40 flex justify-center pointer-events-none transition-all duration-200 ${
-        liftForHud ? 'bottom-32' : 'bottom-4'
-      }`}
-      aria-label="مشغل التلاوة الصوتية"
+      className="fixed inset-x-4 z-40 flex justify-center pointer-events-none transition-all duration-200"
+      style={{
+        bottom: liftForHud
+          ? 'calc(var(--safe-bottom) + 8.5rem)'
+          : 'calc(var(--safe-bottom) + 0.75rem)',
+      }}
+      aria-label="مشغل تلاوة السورة"
     >
       <div
-        className="pointer-events-auto w-full max-w-xl px-4 py-2.5 rounded-sm border flex items-center justify-between gap-4"
+        className="pointer-events-auto w-full max-w-md px-4 py-2.5 rounded-sm border flex items-center justify-between gap-4"
         style={{
           backgroundColor: 'var(--bg-page)',
           borderColor: 'var(--border-frame)',
@@ -42,58 +40,44 @@ export function AudioBar({
         }}
       >
         <div className="min-w-0 flex-1">
-          <div className="text-xs sm:text-sm font-medium truncate tabular-nums" style={{ color: 'var(--text-ink)' }}>
+          <div className="text-xs sm:text-sm font-medium truncate" style={{ color: 'var(--text-ink)' }}>
             سورة {surahName}
-            <span className="mx-1.5" aria-hidden="true">·</span>
-            الآية {toArabicDigits(ayah.numberInSurah)}
           </div>
           <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
             {reciter.name}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={onPrevAyah}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)]"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-label="الآية السابقة"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {!isPlaying && (
+            <button
+              type="button"
+              onClick={onPlay}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-sm cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-on-primary)',
+              }}
+              aria-label="تشغيل السورة"
+            >
+              <Play className="w-3.5 h-3.5" fill="currentColor" />
+              <span>تشغيل</span>
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={onTogglePlay}
-            className="w-10 h-10 inline-flex items-center justify-center rounded-sm cursor-pointer transition-colors"
+            onClick={onStop}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-sm border cursor-pointer transition-colors"
             style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-on-primary)',
+              backgroundColor: isPlaying ? 'var(--accent-primary)' : 'transparent',
+              borderColor: isPlaying ? 'var(--accent-primary)' : 'var(--border-hairline)',
+              color: isPlaying ? 'var(--accent-on-primary)' : 'var(--text-ink)',
             }}
-            aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
+            aria-label="إيقاف التلاوة"
           >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onNextAyah}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)]"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-label="الآية التالية"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)] mr-1"
-            style={{ color: 'var(--text-muted)' }}
-            aria-label="إغلاق المشغل"
-          >
-            <X className="w-4 h-4" />
+            <Square className="w-3.5 h-3.5" fill="currentColor" />
+            <span>إيقاف</span>
           </button>
         </div>
       </div>

@@ -4,79 +4,48 @@ interface SplashScreenProps {
   onFinish: () => void;
 }
 
-/** Minimalist geometric gold fox emblem matching the RED FOX studio mark */
+/** User-supplied RED FOX emblem styled as engraved/debossed into the emerald cover */
 function RedFoxMark() {
+  const [imgError, setImgError] = useState(false);
+
+  if (imgError) {
+    return (
+      <span
+        className="font-ui font-bold text-lg tracking-wider"
+        style={{
+          color: '#c9a45c',
+          textShadow: '0 1px 0 rgba(255,255,255,0.12), 0 -1px 2px rgba(0,0,0,0.75)',
+        }}
+        aria-hidden="true"
+      >
+        RF
+      </span>
+    );
+  }
+
   return (
-    <svg
-      viewBox="0 0 64 64"
-      className="w-11 h-11 sm:w-12 sm:h-12"
-      aria-hidden="true"
+    <div
+      className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 35%, rgba(3,18,13,0.78) 0%, rgba(5,32,23,0.52) 68%, rgba(12,68,49,0.28) 100%)',
+        boxShadow:
+          'inset 0 3px 8px rgba(0,0,0,0.72), inset 0 -1px 2px rgba(223,192,118,0.22), 0 1px 0 rgba(223,192,118,0.18)',
+        border: '1px solid rgba(201,164,92,0.22)',
+      }}
     >
-      {/* Left Ear */}
-      <path
-        d="M15 24 L20 9 L30 21 Z"
-        fill="none"
-        stroke="url(#rfGold)"
-        strokeWidth="2.1"
-        strokeLinejoin="round"
+      <img
+        src="/assets/aistudio/1762123280786_1_-removebg-preview_f45e58c7.png"
+        alt="RED FOX"
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className="w-full h-full object-contain scale-[2.2] translate-y-[6%] opacity-90"
+        style={{
+          filter:
+            'contrast(1.22) brightness(0.84) saturate(0.88) drop-shadow(0 1px 0 rgba(240,217,155,0.24)) drop-shadow(0 -1.5px 1.5px rgba(0,0,0,0.85))',
+        }}
       />
-      {/* Right Ear */}
-      <path
-        d="M49 24 L44 9 L34 21 Z"
-        fill="none"
-        stroke="url(#rfGold)"
-        strokeWidth="2.1"
-        strokeLinejoin="round"
-      />
-      {/* Inner Ear facets */}
-      <path d="M20 13 L26 20 L18 22 Z" fill="url(#rfGold)" opacity="0.4" />
-      <path d="M44 13 L38 20 L46 22 Z" fill="url(#rfGold)" opacity="0.4" />
-      {/* Outer Face diamond */}
-      <path
-        d="M15 24 L32 20 L49 24 L53 35 L32 54 L11 35 Z"
-        fill="none"
-        stroke="url(#rfGold)"
-        strokeWidth="2.1"
-        strokeLinejoin="round"
-      />
-      {/* Cheeks geometric lines */}
-      <path
-        d="M11 35 L25 36 L32 54 M53 35 L39 36 L32 54"
-        fill="none"
-        stroke="url(#rfGold)"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        opacity="0.85"
-      />
-      {/* Brow / Forehead wedge */}
-      <path
-        d="M32 20 L27 33 L32 45 L37 33 Z"
-        fill="url(#rfGold)"
-        opacity="0.22"
-      />
-      <path
-        d="M21 29 L27 33 M43 29 L37 33"
-        stroke="url(#rfGold)"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-      {/* Eyes */}
-      <path
-        d="M22 33 L26 34.5 M42 33 L38 34.5"
-        stroke="url(#rfGold)"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
-      {/* Nose */}
-      <path d="M29 45 L35 45 L32 49.5 Z" fill="url(#rfGold)" />
-      <defs>
-        <linearGradient id="rfGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#ecd08e" />
-          <stop offset="50%" stopColor="#c9a45c" />
-          <stop offset="100%" stopColor="#a77f38" />
-        </linearGradient>
-      </defs>
-    </svg>
+    </div>
   );
 }
 
@@ -185,14 +154,14 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
-    // Allow users to savor the smooth entrance, then fade smoothly into the Mushaf
+    // Smooth automatic transition straight into the Mushaf (no tap required)
     const exitTimer = window.setTimeout(() => {
       setExiting(true);
-    }, 2700);
+    }, 1850);
 
     const finishTimer = window.setTimeout(() => {
       onFinish();
-    }, 3350);
+    }, 2400);
 
     return () => {
       window.clearTimeout(exitTimer);
@@ -200,18 +169,11 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
     };
   }, [onFinish]);
 
-  const handleSkip = () => {
-    if (exiting) return;
-    setExiting(true);
-    window.setTimeout(onFinish, 520);
-  };
-
   return (
     <div
-      onClick={handleSkip}
       role="presentation"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer transition-all duration-700 ease-out ${
-        exiting ? 'opacity-0 scale-[1.035] pointer-events-none' : 'opacity-100 scale-100'
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none transition-all duration-500 ease-out ${
+        exiting ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       style={{
         minHeight: '100dvh',
@@ -219,10 +181,14 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
           'radial-gradient(circle at 50% 42%, #115f46 0%, #093b2c 48%, #052219 100%)',
       }}
     >
-      {/* Delicate outer rounded hairline gold frame matching the reference */}
+      {/* Delicate outer rounded hairline gold frame matching safe areas */}
       <div
-        className="splash-frame pointer-events-none absolute inset-4 sm:inset-6 rounded-[2rem] border"
-        style={{ borderColor: 'rgba(201, 164, 92, 0.24)' }}
+        className="splash-frame pointer-events-none absolute inset-x-4 sm:inset-x-6 rounded-[2rem] border"
+        style={{
+          top: 'var(--safe-top)',
+          bottom: 'var(--safe-bottom)',
+          borderColor: 'rgba(201, 164, 92, 0.24)',
+        }}
         aria-hidden="true"
       >
         {/* Bottom center gold diamond finial on frame */}
@@ -337,10 +303,13 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
       </div>
 
       {/* Bottom Studio Signature: RED FOX */}
-      <div className="splash-credit pb-10 sm:pb-12 flex flex-col items-center gap-1.5">
+      <div
+        className="splash-credit flex flex-col items-center gap-1"
+        style={{ paddingBottom: 'calc(var(--safe-bottom) + 1.5rem)' }}
+      >
         <RedFoxMark />
         <p
-          className="text-xs sm:text-sm font-ui mt-1"
+          className="text-xs sm:text-sm font-ui"
           style={{ color: 'rgba(246, 241, 230, 0.85)' }}
         >
           من تطوير

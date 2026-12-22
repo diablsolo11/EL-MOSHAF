@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { TOTAL_MUSHAF_PAGES } from '../data/quranMeta';
-import type { BookmarkItem, QuranAyah } from '../types/quran';
+import type { QuranAyah } from '../types/quran';
 import { MushafPageView } from './MushafPageView';
 
 interface MushafSlidePagerProps {
@@ -13,13 +13,9 @@ interface MushafSlidePagerProps {
   onPageChange: (page: number) => void;
   onTapPage: () => void;
   fontSize: number;
-  selectedAyahNumber: number | null;
-  playingAyahNumber: number | null;
-  bookmarks: BookmarkItem[];
+  playingSurahNumber: number | null;
+  isAudioPlaying: boolean;
   savedBookmarkPage: number | null;
-  onSelectAyah: (ayah: QuranAyah) => void;
-  tafsirMaps: Record<number, Record<number, string>>;
-  showInlineTafsir: boolean;
 }
 
 interface DragState {
@@ -27,12 +23,18 @@ interface DragState {
   startX: number;
   startY: number;
   startTime: number;
-  axis: 'none' | 'x' | 'y';
   lastX: number;
+  lastTime: number;
+  axis: 'none' | 'x' | 'y';
 }
 
-const SLIDE_DURATION_MS = 270;
+const SLIDE_DURATION_MS = 260;
 
+/**
+ * Symmetric 3-layer absolute-positioned RTL Mushaf carousel.
+ * Guarantees BOTH Next (swipe right -> page + 1) AND Previous (swipe left -> page - 1)
+ * animate smoothly with identical physics on mobile touch and desktop mouse.
+ */
 export function MushafSlidePager({
   currentPage,
   pagesData,
@@ -42,13 +44,9 @@ export function MushafSlidePager({
   onPageChange,
   onTapPage,
   fontSize,
-  selectedAyahNumber,
-  playingAyahNumber,
-  bookmarks,
+  playingSurahNumber,
+  isAudioPlaying,
   savedBookmarkPage,
-  onSelectAyah,
-  tafsirMaps,
-  showInlineTafsir,
 }: MushafSlidePagerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -70,8 +68,12 @@ export function MushafSlidePager({
     };
   }, []);
 
-  // Reset slide position cleanly when currentPage changes from outside (e.g. index/slider/keyboard)
+  // Reset cleanly whenever currentPage changes externally or after commit
   useEffect(() => {
+    if (commitTimerRef.current) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
     animatingRef.current = false;
     setAnimatingTo(null);
     setDragOffset(0);
@@ -79,6 +81,10 @@ export function MushafSlidePager({
   }, [currentPage]);
 
   const finishTransition = (direction: 'next' | 'prev' | 'center') => {
+    if (commitTimerRef.current) {
+      window.clearTimeout(commitTimerRef.current);
+    }
+
     if (direction === 'center') {
       animatingRef.current = true;
       setAnimatingTo('center');
@@ -104,26 +110,25 @@ export function MushafSlidePager({
       animatingRef.current = false;
       setAnimatingTo(null);
       onPageChange(target);
-      window.scrollTo({ top: 0, behavior: 'auto' });
     }, SLIDE_DURATION_MS);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (animatingRef.current) return;
-    // Let clicks on interactive buttons (like Ayah medallion) pass through untouched
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) {
       return;
     }
-    // Only handle primary button on mouse
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+    const now = performance.now();
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      startTime: performance.now(),
-      axis: 'none',
+      startTime: now,
       lastX: e.clientX,
+      lastTime: now,
+      axis: 'none',
     };
   };
 
@@ -134,45 +139,48 @@ export function MushafSlidePager({
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     drag.lastX = e.clientX;
+    drag.lastTime = performance.now();
 
     if (drag.axis === 'none') {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (Math.abs(dx) > Math.abs(dy)) {
-        drag.axis = 'x';
-        setIsDragging(true);
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore capture errors
-        }
-      } else {
-        drag.axis = 'y';
-        return;
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      // Slide-only mode: lock immediately to horizontal drag (never scroll vertically)
+      drag.axis = 'x';
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
       }
     }
 
     if (drag.axis !== 'x') return;
 
-    // Gentle rubber-band resistance at first & last pages
+    // Gentle resistance when attempting to swipe past page 1 or page 604
     if ((dx > 0 && !nextPage) || (dx < 0 && !prevPage)) {
-      setDragOffset(dx * 0.22);
+      setDragOffset(dx * 0.2);
     } else {
       setDragOffset(dx);
     }
   };
 
-  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
 
-    const dx = e.clientX - drag.startX;
+    const endX = e.clientX || drag.lastX;
+    const dx = endX - drag.startX;
     const dy = e.clientY - drag.startY;
     const elapsed = Math.max(1, performance.now() - drag.startTime);
     const velocity = Math.abs(dx) / elapsed;
 
-    // Clean tap -> toggle hidden bottom icons!
-    if (drag.axis === 'none' && Math.abs(dx) < 10 && Math.abs(dy) < 10 && e.type === 'pointerup') {
+    // Clean single tap (no drag) strictly toggles the bottom icon bar
+    if (
+      drag.axis === 'none' &&
+      Math.abs(dx) < 10 &&
+      Math.abs(dy) < 10 &&
+      e.type === 'pointerup'
+    ) {
       onTapPage();
       return;
     }
@@ -181,62 +189,58 @@ export function MushafSlidePager({
     setIsDragging(false);
 
     const width = containerRef.current?.clientWidth || window.innerWidth;
-    const threshold = Math.min(90, width * 0.2);
+    const threshold = Math.min(62, width * 0.14);
 
-    // RTL Arabic book physics:
-    // Swiping RIGHT (dx > 0) turns to the NEXT page (sliding in from left).
-    // Swiping LEFT (dx < 0) returns to the PREVIOUS page (sliding in from right).
-    if ((dx > threshold || (dx > 35 && velocity > 0.35)) && nextPage) {
+    // Symmetric Arabic Mushaf book physics:
+    // Drag RIGHT (dx > 0) -> reveals NEXT page (from left edge)
+    // Drag LEFT  (dx < 0) -> reveals PREVIOUS page (from right edge)
+    if ((dx > threshold || (dx > 22 && velocity > 0.22)) && nextPage) {
       finishTransition('next');
-    } else if ((dx < -threshold || (dx < -35 && velocity > 0.35)) && prevPage) {
+    } else if ((dx < -threshold || (dx < -22 && velocity > 0.22)) && prevPage) {
       finishTransition('prev');
     } else {
       finishTransition('center');
     }
   };
 
-  // Compute GPU-composited track transform
-  let transform = 'translate3d(-100%, 0, 0)';
-  if (animatingTo === 'next') {
-    transform = 'translate3d(0%, 0, 0)';
-  } else if (animatingTo === 'prev') {
-    transform = 'translate3d(-200%, 0, 0)';
-  } else if (animatingTo === 'center') {
-    transform = 'translate3d(-100%, 0, 0)';
-  } else if (dragOffset !== 0) {
-    transform = `translate3d(calc(-100% + ${dragOffset}px), 0, 0)`;
-  }
-
-  const transitionStyle =
+  // Exact symmetric absolute panel transforms (zero flex percentage bugs!)
+  const transition =
     animatingTo && !isDragging
       ? `transform ${SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
       : 'none';
 
-  const renderSlot = (pageNum: number | null, isCenter: boolean) => {
-    if (!pageNum) {
-      return <div className="w-full shrink-0" style={{ direction: 'rtl' }} aria-hidden="true" />;
-    }
+  let nextTransform = `translate3d(calc(-100% + ${dragOffset}px), 0, 0)`;
+  let currTransform = `translate3d(${dragOffset}px, 0, 0)`;
+  let prevTransform = `translate3d(calc(100% + ${dragOffset}px), 0, 0)`;
 
+  if (animatingTo === 'next') {
+    nextTransform = 'translate3d(0%, 0, 0)';
+    currTransform = 'translate3d(100%, 0, 0)';
+    prevTransform = 'translate3d(200%, 0, 0)';
+  } else if (animatingTo === 'prev') {
+    nextTransform = 'translate3d(-200%, 0, 0)';
+    currTransform = 'translate3d(-100%, 0, 0)';
+    prevTransform = 'translate3d(0%, 0, 0)';
+  } else if (animatingTo === 'center') {
+    nextTransform = 'translate3d(-100%, 0, 0)';
+    currTransform = 'translate3d(0%, 0, 0)';
+    prevTransform = 'translate3d(100%, 0, 0)';
+  }
+
+  const renderPageContent = (pageNum: number | null, isCenter: boolean) => {
+    if (!pageNum) return null;
     const ayahs = pagesData[pageNum];
 
     if (isCenter && loadingCurrent && !ayahs) {
       return (
         <div
-          className="w-full shrink-0 px-2 sm:px-5 py-2 sm:py-4"
-          style={{ direction: 'rtl' }}
+          className="mushaf-sheet mx-auto w-full h-full max-w-[820px] rounded-sm border flex flex-col items-center justify-center gap-3"
+          style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <div
-            className="mushaf-sheet mx-auto w-full max-w-[820px] min-h-[calc(100svh-2rem)] rounded-sm border flex flex-col items-center justify-center gap-3"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
-            <Loader2
-              className="w-6 h-6 animate-spin"
-              style={{ color: 'var(--accent-primary)' }}
-            />
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              جارٍ تحميل الصفحة...
-            </p>
-          </div>
+          <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            جارٍ تحميل الصفحة...
+          </p>
         </div>
       );
     }
@@ -244,28 +248,23 @@ export function MushafSlidePager({
     if (isCenter && errorCurrent && !ayahs) {
       return (
         <div
-          className="w-full shrink-0 px-2 sm:px-5 py-2 sm:py-4"
-          style={{ direction: 'rtl' }}
+          className="mushaf-sheet mx-auto w-full h-full max-w-[820px] rounded-sm border flex flex-col items-center justify-center gap-4 px-6 text-center"
+          style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <div
-            className="mushaf-sheet mx-auto w-full max-w-[820px] min-h-[calc(100svh-2rem)] rounded-sm border flex flex-col items-center justify-center gap-4 px-6 text-center"
-            style={{ borderColor: 'var(--border-hairline)' }}
+          <p className="text-sm leading-relaxed max-w-sm" style={{ color: 'var(--text-secondary)' }}>
+            {errorCurrent}
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="px-5 py-2 text-sm font-medium rounded-sm cursor-pointer"
+            style={{
+              backgroundColor: 'var(--accent-primary)',
+              color: 'var(--accent-on-primary)',
+            }}
           >
-            <p className="text-sm leading-relaxed max-w-sm" style={{ color: 'var(--text-secondary)' }}>
-              {errorCurrent}
-            </p>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="px-5 py-2 text-sm font-medium rounded-sm cursor-pointer"
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: 'var(--accent-on-primary)',
-              }}
-            >
-              إعادة المحاولة
-            </button>
-          </div>
+            إعادة المحاولة
+          </button>
         </div>
       );
     }
@@ -273,40 +272,27 @@ export function MushafSlidePager({
     if (!ayahs || ayahs.length === 0) {
       return (
         <div
-          className="w-full shrink-0 px-2 sm:px-5 py-2 sm:py-4"
-          style={{ direction: 'rtl' }}
+          className="mushaf-sheet mx-auto w-full h-full max-w-[820px] rounded-sm border flex items-center justify-center"
+          style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <div
-            className="mushaf-sheet mx-auto w-full max-w-[820px] min-h-[calc(100svh-2rem)] rounded-sm border flex items-center justify-center"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
-            <Loader2
-              className="w-5 h-5 animate-spin opacity-60"
-              style={{ color: 'var(--accent-primary)' }}
-            />
-          </div>
+          <Loader2 className="w-5 h-5 animate-spin opacity-60" style={{ color: 'var(--accent-primary)' }} />
         </div>
       );
     }
 
+    const pageSurah = ayahs[0]?.surah?.number;
+    const isSurahPlayingOnPage = Boolean(
+      isAudioPlaying && playingSurahNumber !== null && pageSurah === playingSurahNumber,
+    );
+
     return (
-      <div
-        className="w-full shrink-0 px-2 sm:px-5 py-2 sm:py-4"
-        style={{ direction: 'rtl' }}
-      >
-        <MushafPageView
-          page={pageNum}
-          ayahs={ayahs}
-          fontSize={fontSize}
-          selectedAyahNumber={selectedAyahNumber}
-          playingAyahNumber={playingAyahNumber}
-          bookmarks={bookmarks}
-          isBookmarkedPage={savedBookmarkPage === pageNum}
-          onSelectAyah={onSelectAyah}
-          tafsirMap={tafsirMaps[pageNum]}
-          showInlineTafsir={showInlineTafsir}
-        />
-      </div>
+      <MushafPageView
+        page={pageNum}
+        ayahs={ayahs}
+        fontSize={fontSize}
+        isBookmarkedPage={savedBookmarkPage === pageNum}
+        isSurahPlaying={isSurahPlayingOnPage}
+      />
     );
   };
 
@@ -315,29 +301,57 @@ export function MushafSlidePager({
       ref={containerRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUpOrCancel}
-      onPointerCancel={handlePointerUpOrCancel}
-      className="relative w-full overflow-x-hidden select-none cursor-grab active:cursor-grabbing"
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      className="relative w-full h-full overflow-hidden select-none"
       style={{
-        touchAction: 'pan-y',
+        touchAction: 'none',
+        overscrollBehavior: 'none',
         direction: 'ltr',
+        WebkitUserSelect: 'none',
+        WebkitTapHighlightColor: 'transparent',
       }}
       aria-label="صفحات المصحف القابلة للسحب"
     >
+      {/* Next page (enters smoothly from LEFT when swiping RIGHT) */}
+      {nextPage && (
+        <div
+          className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
+          style={{
+            transform: nextTransform,
+            transition,
+            direction: 'rtl',
+          }}
+        >
+          {renderPageContent(nextPage, false)}
+        </div>
+      )}
+
+      {/* Current page (center) */}
       <div
-        className="flex items-stretch will-change-transform"
+        className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
         style={{
-          transform,
-          transition: transitionStyle,
+          transform: currTransform,
+          transition,
+          direction: 'rtl',
         }}
       >
-        {/* Left slot: Next Page (Arabic Mushaf progresses right -> left) */}
-        {renderSlot(nextPage, false)}
-        {/* Center slot: Current Page */}
-        {renderSlot(currentPage, true)}
-        {/* Right slot: Previous Page */}
-        {renderSlot(prevPage, false)}
+        {renderPageContent(currentPage, true)}
       </div>
+
+      {/* Previous page (enters smoothly from RIGHT when swiping LEFT) */}
+      {prevPage && (
+        <div
+          className="absolute inset-0 w-full h-full px-2 sm:px-5 will-change-transform"
+          style={{
+            transform: prevTransform,
+            transition,
+            direction: 'rtl',
+          }}
+        >
+          {renderPageContent(prevPage, false)}
+        </div>
+      )}
     </div>
   );
 }

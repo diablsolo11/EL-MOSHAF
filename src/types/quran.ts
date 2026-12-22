@@ -27,6 +27,7 @@ export interface Reciter {
   name: string;
   style: string;
   bitrate: number;
+  mp3BaseUrl: string;
 }
 
 export interface QuranAyah {
@@ -84,4 +85,16 @@ export interface ReaderSettings {
   fontSize: number; // px for Quran text
   reciterId: string;
   showInlineTranslation: boolean;
+}
+
+export interface ReminderItem {
+  enabled: boolean;
+  hour: number; // 0..23
+  minute: number; // 0..59
+}
+
+export interface RemindersConfig {
+  kahfFriday: ReminderItem;
+  dailyWird: ReminderItem;
+  afterFajr: ReminderItem;
 }

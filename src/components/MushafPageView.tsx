@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BASMALA_TEXT,
   getRevelationLabel,
@@ -6,20 +6,15 @@ import {
   stripLeadingBasmala,
   toArabicDigits,
 } from '../data/quranMeta';
-import type { BookmarkItem, QuranAyah } from '../types/quran';
+import type { QuranAyah } from '../types/quran';
 import { AyahMedallion, FrameDivider, SurahHeaderCartouche } from './Ornaments';
 
 interface MushafPageViewProps {
   page: number;
   ayahs: QuranAyah[];
   fontSize: number;
-  selectedAyahNumber: number | null;
-  playingAyahNumber: number | null;
-  bookmarks: BookmarkItem[];
   isBookmarkedPage: boolean;
-  onSelectAyah: (ayah: QuranAyah) => void;
-  tafsirMap?: Record<number, string>;
-  showInlineTafsir: boolean;
+  isSurahPlaying: boolean;
 }
 
 interface SurahGroup {
@@ -31,22 +26,21 @@ interface SurahGroup {
   ayahs: QuranAyah[];
 }
 
-export function MushafPageView({
+/**
+ * Strictly FIXED, zero-scroll Mushaf page.
+ * - Text NEVER scrolls up or down (`overflow: hidden`).
+ * - Auto-calculates exact fit so every single word fits cleanly inside the locked frame.
+ * - User font slider visibly shrinks/grows text cleanly within the fixed page bounds.
+ */
+export const MushafPageView = memo(function MushafPageView({
   page,
   ayahs,
   fontSize,
-  selectedAyahNumber,
-  playingAyahNumber,
-  bookmarks,
   isBookmarkedPage,
-  onSelectAyah,
-  tafsirMap,
-  showInlineTafsir,
+  isSurahPlaying,
 }: MushafPageViewProps) {
-  const bookmarkedSet = useMemo(
-    () => new Set(bookmarks.map((b) => b.ayahNumber)),
-    [bookmarks],
-  );
+  const frameBodyRef = useRef<HTMLDivElement | null>(null);
+  const textWrapRef = useRef<HTMLDivElement | null>(null);
 
   const groups = useMemo<SurahGroup[]>(() => {
     const out: SurahGroup[] = [];
@@ -80,18 +74,65 @@ export function MushafPageView({
   const currentJuz = ayahs[0]?.juz ?? 1;
   const isOpeningSpread = page === 1 || page === 2;
 
+  const [renderMetrics, setRenderMetrics] = useState<{ fs: number; lh: number }>({
+    fs: isOpeningSpread ? fontSize + 4 : Math.min(fontSize, 22),
+    lh: isOpeningSpread ? 2.3 : 1.92,
+  });
+
+  useLayoutEffect(() => {
+    const container = frameBodyRef.current;
+    const inner = textWrapRef.current;
+    if (!container || !inner) return;
+
+    const availH = container.clientHeight;
+    if (availH <= 0) return;
+
+    // Target size directly follows user's slider preference
+    let fs = isOpeningSpread ? fontSize + 6 : fontSize;
+    let lh = isOpeningSpread ? 2.35 : 2.02;
+
+    inner.style.fontSize = `${fs}px`;
+    inner.style.lineHeight = String(lh);
+
+    // If larger than the fixed frame height, fit strictly inside with ZERO vertical overflow
+    let guard = 0;
+    while (inner.scrollHeight > availH && guard < 60) {
+      if (lh > 1.62 && guard % 2 === 0) {
+        lh = Number((lh - 0.06).toFixed(2));
+      } else if (fs > 10.5) {
+        fs = Number((fs - 0.5).toFixed(1));
+      } else if (lh > 1.4) {
+        lh = Number((lh - 0.05).toFixed(2));
+      } else {
+        break;
+      }
+      inner.style.fontSize = `${fs}px`;
+      inner.style.lineHeight = String(lh);
+      guard += 1;
+    }
+
+    setRenderMetrics({ fs, lh });
+  }, [fontSize, isOpeningSpread, page, ayahs.length]);
+
   return (
     <article
-      className="mushaf-sheet relative mx-auto w-full max-w-[820px] rounded-sm border p-2.5 sm:p-4 transition-colors select-none"
-      style={{ borderColor: 'var(--border-hairline)' }}
+      className="mushaf-sheet relative mx-auto w-full h-full max-w-[820px] rounded-sm border p-2 sm:p-3.5 transition-colors select-none overflow-hidden"
+      style={{
+        borderColor: 'var(--border-hairline)',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
+        WebkitTouchCallout: 'none',
+        WebkitTapHighlightColor: 'transparent',
+        touchAction: 'none',
+      }}
     >
       {/* Classical Bookmark Ribbon draping from top-left edge when saved */}
       {isBookmarkedPage && (
         <div
-          className="absolute top-0 left-7 sm:left-10 z-20 pointer-events-none"
+          className="absolute top-0 left-6 sm:left-10 z-20 pointer-events-none"
           aria-label="الصفحة محفوظة بالعلامة"
         >
-          <svg viewBox="0 0 28 54" className="w-6 h-12 sm:w-7 sm:h-14 drop-shadow-sm">
+          <svg viewBox="0 0 28 54" className="w-5 h-10 sm:w-6 sm:h-12 drop-shadow-sm">
             <path
               d="M0 0 H28 V52 L14 41 L0 52 Z"
               fill="var(--accent-brass)"
@@ -106,14 +147,14 @@ export function MushafPageView({
         </div>
       )}
 
-      {/* Inner double-hairline manuscript frame */}
+      {/* Inner double-hairline manuscript frame — strictly locked */}
       <div
-        className="border rounded-sm px-4 sm:px-9 md:px-12 py-5 sm:py-8 flex flex-col justify-between min-h-[calc(100svh-2.5rem)] sm:min-h-[calc(100svh-4rem)]"
+        className="border rounded-sm px-3.5 sm:px-8 md:px-10 py-3 sm:py-5 h-full flex flex-col justify-between overflow-hidden"
         style={{ borderColor: 'var(--border-frame)' }}
       >
         {/* Page Header Metadata */}
         <header
-          className="flex items-center justify-between gap-4 pb-2.5 mb-3 border-b text-xs sm:text-sm font-amiri"
+          className="flex items-center justify-between gap-4 pb-2 mb-2 border-b text-xs sm:text-sm font-amiri shrink-0 pointer-events-none"
           style={{
             borderColor: 'var(--border-hairline)',
             color: 'var(--text-secondary)',
@@ -125,105 +166,49 @@ export function MushafPageView({
           </span>
         </header>
 
-        {/* Main Quranic Script Body */}
+        {/* STRICTLY FIXED Quranic Script Body — NO vertical scrolling ever */}
         <div
-          className={`flex-1 flex flex-col ${
-            isOpeningSpread ? 'justify-center py-4 sm:py-8' : 'justify-start py-1'
-          }`}
+          ref={frameBodyRef}
+          className="flex-1 min-h-0 w-full flex flex-col justify-center overflow-hidden pointer-events-none"
         >
-          {groups.map((group) => (
-            <section key={`${page}-${group.surahNumber}`} className="mb-3 last:mb-0">
-              {group.startsHere && (
-                <>
-                  <SurahHeaderCartouche
-                    name={group.surahName}
-                    surahNumber={group.surahNumber}
-                    revelationLabel={getRevelationLabel(group.revelationType)}
-                    ayahCount={group.ayahCount}
-                  />
-                  {group.surahNumber !== 1 && group.surahNumber !== 9 && (
-                    <div
-                      className="font-quran text-center my-3 sm:my-4"
-                      style={{
-                        fontSize: `${Math.max(20, Math.round(fontSize * 0.9))}px`,
-                        color: 'var(--text-ink)',
-                      }}
-                    >
-                      {BASMALA_TEXT}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {showInlineTafsir ? (
-                <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
-                  {group.ayahs.map((ayah) => {
-                    const displayText = stripLeadingBasmala(
-                      ayah.text,
-                      group.surahNumber,
-                      ayah.numberInSurah,
-                    );
-                    const isPlaying = playingAyahNumber === ayah.number;
-                    const isSelected = selectedAyahNumber === ayah.number;
-                    const isBookmarked = bookmarkedSet.has(ayah.number);
-                    return (
+          <div
+            ref={textWrapRef}
+            className="w-full"
+            style={{
+              fontSize: `${renderMetrics.fs}px`,
+              lineHeight: renderMetrics.lh,
+            }}
+          >
+            {groups.map((group) => (
+              <section key={`${page}-${group.surahNumber}`} className="mb-1.5 last:mb-0">
+                {group.startsHere && (
+                  <>
+                    <SurahHeaderCartouche
+                      name={group.surahName}
+                      surahNumber={group.surahNumber}
+                      revelationLabel={getRevelationLabel(group.revelationType)}
+                      ayahCount={group.ayahCount}
+                    />
+                    {group.surahNumber !== 1 && group.surahNumber !== 9 && (
                       <div
-                        key={ayah.number}
-                        id={`ayah-${ayah.number}`}
-                        className="py-3.5 px-1.5 rounded-sm transition-colors"
+                        className="font-quran text-center my-1.5"
                         style={{
-                          borderColor: 'var(--border-hairline)',
-                          backgroundColor: isPlaying
-                            ? 'var(--highlight-ayah)'
-                            : isSelected
-                              ? 'var(--highlight-ayah-strong)'
-                              : 'transparent',
+                          fontSize: `${Math.max(14, Math.round(renderMetrics.fs * 0.92))}px`,
+                          lineHeight: 1.65,
+                          color: 'var(--text-ink)',
                         }}
                       >
-                        <p
-                          className="font-quran text-right leading-[2.3]"
-                          style={{
-                            fontSize: `${fontSize}px`,
-                            color: 'var(--text-ink)',
-                          }}
-                        >
-                          {displayText}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectAyah(ayah);
-                            }}
-                            className="inline-flex align-middle cursor-pointer focus-visible:outline-none"
-                            aria-label={`خيارات وتفسير الآية ${ayah.numberInSurah}`}
-                          >
-                            <AyahMedallion
-                              number={ayah.numberInSurah}
-                              isBookmarked={isBookmarked}
-                              isPlaying={isPlaying}
-                            />
-                          </button>
-                        </p>
-                        {tafsirMap?.[ayah.number] && (
-                          <p
-                            className="text-xs sm:text-sm leading-relaxed mt-2 font-ui"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {tafsirMap[ayah.number]}
-                          </p>
-                        )}
+                        {BASMALA_TEXT}
                       </div>
-                    );
-                  })}
-                </div>
-              ) : (
+                    )}
+                  </>
+                )}
+
                 <p
                   className={`font-quran ${
                     isOpeningSpread ? 'text-center' : 'mushaf-text-flow'
                   }`}
                   style={{
-                    fontSize: `${isOpeningSpread ? Math.round(fontSize * 1.1) : fontSize}px`,
-                    lineHeight: isOpeningSpread ? 2.55 : 2.38,
                     color: 'var(--text-ink)',
                   }}
                 >
@@ -233,63 +218,36 @@ export function MushafPageView({
                       group.surahNumber,
                       ayah.numberInSurah,
                     );
-                    const isPlaying = playingAyahNumber === ayah.number;
-                    const isSelected = selectedAyahNumber === ayah.number;
-                    const isBookmarked = bookmarkedSet.has(ayah.number);
 
                     return (
-                      <span
-                        key={ayah.number}
-                        id={`ayah-${ayah.number}`}
-                        data-active={isSelected ? 'true' : undefined}
-                        data-playing={isPlaying ? 'true' : undefined}
-                        className="rounded-sm transition-colors"
-                        style={{
-                          backgroundColor: isPlaying
-                            ? 'var(--highlight-ayah)'
-                            : isSelected
-                              ? 'var(--highlight-ayah-strong)'
-                              : undefined,
-                        }}
-                      >
+                      <span key={ayah.number}>
                         {displayText}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectAyah(ayah);
-                          }}
-                          className="inline-flex align-middle cursor-pointer focus-visible:outline-none hover:scale-105 transition-transform"
-                          aria-label={`خيارات وتفسير الآية ${ayah.numberInSurah}`}
-                        >
-                          <AyahMedallion
-                            number={ayah.numberInSurah}
-                            isBookmarked={isBookmarked}
-                            isPlaying={isPlaying}
-                          />
-                        </button>{' '}
+                        <AyahMedallion
+                          number={ayah.numberInSurah}
+                          isPlaying={isSurahPlaying}
+                        />{' '}
                       </span>
                     );
                   })}
                 </p>
-              )}
-            </section>
-          ))}
+              </section>
+            ))}
+          </div>
         </div>
 
         {/* Minimal Page Footer */}
-        <footer className="mt-4 pt-2">
+        <footer className="mt-2 pt-1 shrink-0 pointer-events-none">
           <FrameDivider />
-          <div className="flex items-center justify-between gap-4 text-xs">
+          <div className="flex items-center justify-between gap-4 text-[11px] sm:text-xs">
             <span
               className="w-20 text-right tabular-nums"
-              style={{ color: 'var(--text-muted)' }}
+              style={{ color: isBookmarkedPage ? 'var(--accent-brass)' : 'var(--text-muted)' }}
             >
               {isBookmarkedPage ? 'العلامة' : ''}
             </span>
 
             <div
-              className="font-amiri font-bold text-base tabular-nums"
+              className="font-amiri font-bold text-sm sm:text-base tabular-nums"
               style={{ color: 'var(--text-ink)' }}
               aria-label={`صفحة ${page}`}
             >
@@ -307,4 +265,4 @@ export function MushafPageView({
       </div>
     </article>
   );
-}
+});

@@ -295,7 +295,9 @@ export async function fetchPageTafsirMap(page: number, signal?: AbortSignal): Pr
   return map;
 }
 
-export function getAyahAudioUrl(globalAyahNumber: number, reciterId: string): string {
+export function getSurahAudioUrl(surahNumber: number, reciterId: string): string {
+  const safeNum = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  const padded = String(safeNum).padStart(3, '0');
   const reciter = RECITERS.find((r) => r.id === reciterId) ?? RECITERS[0];
-  return `https://cdn.islamic.network/quran/audio/${reciter.bitrate}/${reciter.id}/${globalAyahNumber}.mp3`;
+  return `${reciter.mp3BaseUrl}/${padded}.mp3`;
 }

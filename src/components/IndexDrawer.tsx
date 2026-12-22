@@ -77,8 +77,11 @@ export function IndexDrawer({
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between px-5 py-4 border-b"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="flex items-center justify-between px-5 pb-4 border-b"
+          style={{
+            paddingTop: 'var(--safe-top)',
+            borderColor: 'var(--border-hairline)',
+          }}
         >
           <div>
             <h2 className="font-amiri font-bold text-xl" style={{ color: 'var(--text-ink)' }}>

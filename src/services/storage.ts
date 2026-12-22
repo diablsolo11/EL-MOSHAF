@@ -1,4 +1,10 @@
-import type { BookmarkItem, LastReadState, ReaderSettings, SavedBookmark } from '../types/quran';
+import type {
+  BookmarkItem,
+  LastReadState,
+  ReaderSettings,
+  RemindersConfig,
+  SavedBookmark,
+} from '../types/quran';
 
 const KEYS = {
   settings: 'mushaf_settings_v1',
@@ -6,14 +12,23 @@ const KEYS = {
   savedBookmark: 'mushaf_saved_bookmark_v1',
   lastRead: 'mushaf_last_read_v1',
   readPages: 'mushaf_read_pages_v1',
+  reminders: 'mushaf_reminders_v1',
+  lastReminderFired: 'mushaf_reminders_fired_v1',
+  remindersPromptSeen: 'mushaf_reminders_prompt_seen_v1',
 };
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
   theme: 'parchment',
   readingMode: 'page',
-  fontSize: 28,
-  reciterId: 'ar.alafasy',
+  fontSize: 22,
+  reciterId: 'ar.yasserdosari',
   showInlineTranslation: false,
+};
+
+export const DEFAULT_REMINDERS: RemindersConfig = {
+  kahfFriday: { enabled: false, hour: 9, minute: 0 },
+  dailyWird: { enabled: false, hour: 20, minute: 0 },
+  afterFajr: { enabled: false, hour: 5, minute: 30 },
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -72,4 +87,33 @@ export function loadReadPages(): number[] {
 
 export function saveReadPages(pages: number[]): void {
   safeWrite(KEYS.readPages, Array.from(new Set(pages)).sort((a, b) => a - b));
+}
+
+export function loadReminders(): RemindersConfig {
+  const saved = safeRead<Partial<RemindersConfig>>(KEYS.reminders, {});
+  return {
+    kahfFriday: { ...DEFAULT_REMINDERS.kahfFriday, ...(saved.kahfFriday ?? {}) },
+    dailyWird: { ...DEFAULT_REMINDERS.dailyWird, ...(saved.dailyWird ?? {}) },
+    afterFajr: { ...DEFAULT_REMINDERS.afterFajr, ...(saved.afterFajr ?? {}) },
+  };
+}
+
+export function saveReminders(config: RemindersConfig): void {
+  safeWrite(KEYS.reminders, config);
+}
+
+export function loadLastFiredMap(): Record<string, string> {
+  return safeRead<Record<string, string>>(KEYS.lastReminderFired, {});
+}
+
+export function saveLastFiredMap(map: Record<string, string>): void {
+  safeWrite(KEYS.lastReminderFired, map);
+}
+
+export function loadRemindersPromptSeen(): boolean {
+  return safeRead<boolean>(KEYS.remindersPromptSeen, false);
+}
+
+export function saveRemindersPromptSeen(seen: boolean): void {
+  safeWrite(KEYS.remindersPromptSeen, seen);
 }

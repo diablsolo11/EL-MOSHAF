@@ -24,23 +24,44 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
+      - name: Install web dependencies
         run: npm install --legacy-peer-deps
 
       - name: Build web app
         run: npm run build
 
-      - name: Install Capacitor
-        run: npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+      - name: Install Capacitor & Local Notifications
+        run: npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/local-notifications
 
-      - name: Setup Capacitor Android
+      - name: Add Android platform and configure permissions
         run: |
-          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            npx cap init "EL-MOSHAF" "com.redfox.elmoshaf" --web-dir=dist
-          fi
           if [ ! -d android ]; then
             npx cap add android
           fi
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text(encoding="utf-8")
+          perms = [
+            'android.permission.POST_NOTIFICATIONS',
+            'android.permission.SCHEDULE_EXACT_ALARM',
+            'android.permission.USE_EXACT_ALARM',
+            'android.permission.RECEIVE_BOOT_COMPLETED',
+            'android.permission.WAKE_LOCK',
+            'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+          ]
+          missing = [
+            f'    <uses-permission android:name="{p}" />'
+            for p in perms
+            if p not in text
+          ]
+          if missing:
+            text = text.replace(
+              "</manifest>",
+              "\n".join(missing) + "\n</manifest>"
+            )
+            manifest_path.write_text(text, encoding="utf-8")
+          PY
           npx cap sync android
 
       - name: Build Debug APK

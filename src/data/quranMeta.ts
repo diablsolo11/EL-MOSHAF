@@ -4,40 +4,53 @@ export const TOTAL_MUSHAF_PAGES = 604;
 
 export const RECITERS: Reciter[] = [
   {
+    id: 'ar.yasserdosari',
+    name: 'ياسر الدوسري',
+    style: 'مرتل',
+    bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1',
+  },
+  {
     id: 'ar.alafasy',
     name: 'مشاري راشد العفاسي',
     style: 'مرتل',
     bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1',
   },
   {
     id: 'ar.husary',
     name: 'محمود خليل الحصري',
     style: 'مرتل',
     bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1',
   },
   {
     id: 'ar.minshawi',
     name: 'محمد صديق المنشاوي',
     style: 'مرتل',
     bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r1',
   },
   {
     id: 'ar.abdulbasitmurattal',
     name: 'عبد الباسط عبد الصمد',
     style: 'مرتل',
-    bitrate: 192,
+    bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3',
   },
   {
     id: 'ar.mahermuaiqly',
     name: 'ماهر المعيقلي',
     style: 'مرتل',
     bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1',
   },
   {
     id: 'ar.hudhaify',
     name: 'علي بن عبد الرحمن الحذيفي',
     style: 'مرتل',
     bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/ali-hudhaifi/r1',
   },
 ];
 
