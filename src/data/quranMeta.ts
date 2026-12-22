@@ -1,4 +1,4 @@
-import type { JuzMeta, Reciter, SurahMeta } from '../types/quran';
+import type { HizbMeta, JuzMeta, Reciter, SurahMeta } from '../types/quran';
 
 export const TOTAL_MUSHAF_PAGES = 604;
 
@@ -204,6 +204,79 @@ export const JUZ_META: JuzMeta[] = [
   { number: 29, name: 'الجزء التاسع والعشرون', startPage: 562, startSurah: 67, startAyah: 1 },
   { number: 30, name: 'الجزء الثلاثون', startPage: 582, startSurah: 78, startAyah: 1 },
 ];
+
+/** Complete 60 Hizbs matching the bundled offline Madani Mushaf (604 pages) */
+export const HIZB_META: HizbMeta[] = [
+  { number: 1, name: 'الحزب الأول', startPage: 1, startSurah: 1, startAyah: 1 },
+  { number: 2, name: 'الحزب الثاني', startPage: 11, startSurah: 2, startAyah: 75 },
+  { number: 3, name: 'الحزب الثالث', startPage: 22, startSurah: 2, startAyah: 142 },
+  { number: 4, name: 'الحزب الرابع', startPage: 32, startSurah: 2, startAyah: 203 },
+  { number: 5, name: 'الحزب الخامس', startPage: 42, startSurah: 2, startAyah: 253 },
+  { number: 6, name: 'الحزب السادس', startPage: 51, startSurah: 3, startAyah: 15 },
+  { number: 7, name: 'الحزب السابع', startPage: 62, startSurah: 3, startAyah: 93 },
+  { number: 8, name: 'الحزب الثامن', startPage: 72, startSurah: 3, startAyah: 171 },
+  { number: 9, name: 'الحزب التاسع', startPage: 82, startSurah: 4, startAyah: 24 },
+  { number: 10, name: 'الحزب العاشر', startPage: 92, startSurah: 4, startAyah: 88 },
+  { number: 11, name: 'الحزب الحادي عشر', startPage: 102, startSurah: 4, startAyah: 148 },
+  { number: 12, name: 'الحزب الثاني عشر', startPage: 112, startSurah: 5, startAyah: 27 },
+  { number: 13, name: 'الحزب الثالث عشر', startPage: 121, startSurah: 5, startAyah: 82 },
+  { number: 14, name: 'الحزب الرابع عشر', startPage: 132, startSurah: 6, startAyah: 36 },
+  { number: 15, name: 'الحزب الخامس عشر', startPage: 142, startSurah: 6, startAyah: 111 },
+  { number: 16, name: 'الحزب السادس عشر', startPage: 151, startSurah: 7, startAyah: 1 },
+  { number: 17, name: 'الحزب السابع عشر', startPage: 162, startSurah: 7, startAyah: 88 },
+  { number: 18, name: 'الحزب الثامن عشر', startPage: 173, startSurah: 7, startAyah: 171 },
+  { number: 19, name: 'الحزب التاسع عشر', startPage: 182, startSurah: 8, startAyah: 41 },
+  { number: 20, name: 'الحزب العشرون', startPage: 192, startSurah: 9, startAyah: 34 },
+  { number: 21, name: 'الحزب الحادي والعشرون', startPage: 201, startSurah: 9, startAyah: 93 },
+  { number: 22, name: 'الحزب الثاني والعشرون', startPage: 212, startSurah: 10, startAyah: 26 },
+  { number: 23, name: 'الحزب الثالث والعشرون', startPage: 222, startSurah: 11, startAyah: 6 },
+  { number: 24, name: 'الحزب الرابع والعشرون', startPage: 231, startSurah: 11, startAyah: 84 },
+  { number: 25, name: 'الحزب الخامس والعشرون', startPage: 242, startSurah: 12, startAyah: 53 },
+  { number: 26, name: 'الحزب السادس والعشرون', startPage: 252, startSurah: 13, startAyah: 19 },
+  { number: 27, name: 'الحزب السابع والعشرون', startPage: 262, startSurah: 15, startAyah: 1 },
+  { number: 28, name: 'الحزب الثامن والعشرون', startPage: 272, startSurah: 16, startAyah: 51 },
+  { number: 29, name: 'الحزب التاسع والعشرون', startPage: 282, startSurah: 17, startAyah: 1 },
+  { number: 30, name: 'الحزب الثلاثون', startPage: 292, startSurah: 17, startAyah: 99 },
+  { number: 31, name: 'الحزب الحادي والثلاثون', startPage: 302, startSurah: 18, startAyah: 75 },
+  { number: 32, name: 'الحزب الثاني والثلاثون', startPage: 312, startSurah: 20, startAyah: 1 },
+  { number: 33, name: 'الحزب الثالث والثلاثون', startPage: 322, startSurah: 21, startAyah: 1 },
+  { number: 34, name: 'الحزب الرابع والثلاثون', startPage: 332, startSurah: 22, startAyah: 1 },
+  { number: 35, name: 'الحزب الخامس والثلاثون', startPage: 342, startSurah: 23, startAyah: 1 },
+  { number: 36, name: 'الحزب السادس والثلاثون', startPage: 352, startSurah: 24, startAyah: 21 },
+  { number: 37, name: 'الحزب السابع والثلاثون', startPage: 362, startSurah: 25, startAyah: 21 },
+  { number: 38, name: 'الحزب الثامن والثلاثون', startPage: 371, startSurah: 26, startAyah: 111 },
+  { number: 39, name: 'الحزب التاسع والثلاثون', startPage: 382, startSurah: 27, startAyah: 56 },
+  { number: 40, name: 'الحزب الأربعون', startPage: 392, startSurah: 28, startAyah: 51 },
+  { number: 41, name: 'الحزب الحادي والأربعون', startPage: 402, startSurah: 29, startAyah: 46 },
+  { number: 42, name: 'الحزب الثاني والأربعون', startPage: 413, startSurah: 31, startAyah: 22 },
+  { number: 43, name: 'الحزب الثالث والأربعون', startPage: 422, startSurah: 33, startAyah: 31 },
+  { number: 44, name: 'الحزب الرابع والأربعون', startPage: 431, startSurah: 34, startAyah: 24 },
+  { number: 45, name: 'الحزب الخامس والأربعون', startPage: 442, startSurah: 36, startAyah: 28 },
+  { number: 46, name: 'الحزب السادس والأربعون', startPage: 451, startSurah: 37, startAyah: 145 },
+  { number: 47, name: 'الحزب السابع والأربعون', startPage: 462, startSurah: 39, startAyah: 32 },
+  { number: 48, name: 'الحزب الثامن والأربعون', startPage: 472, startSurah: 40, startAyah: 41 },
+  { number: 49, name: 'الحزب التاسع والأربعون', startPage: 482, startSurah: 41, startAyah: 47 },
+  { number: 50, name: 'الحزب الخمسون', startPage: 491, startSurah: 43, startAyah: 24 },
+  { number: 51, name: 'الحزب الحادي والخمسون', startPage: 502, startSurah: 46, startAyah: 1 },
+  { number: 52, name: 'الحزب الثاني والخمسون', startPage: 513, startSurah: 48, startAyah: 18 },
+  { number: 53, name: 'الحزب الثالث والخمسون', startPage: 522, startSurah: 51, startAyah: 31 },
+  { number: 54, name: 'الحزب الرابع والخمسون', startPage: 531, startSurah: 55, startAyah: 1 },
+  { number: 55, name: 'الحزب الخامس والخمسون', startPage: 542, startSurah: 58, startAyah: 1 },
+  { number: 56, name: 'الحزب السادس والخمسون', startPage: 553, startSurah: 62, startAyah: 1 },
+  { number: 57, name: 'الحزب السابع والخمسون', startPage: 562, startSurah: 67, startAyah: 1 },
+  { number: 58, name: 'الحزب الثامن والخمسون', startPage: 572, startSurah: 72, startAyah: 1 },
+  { number: 59, name: 'الحزب التاسع والخمسون', startPage: 582, startSurah: 78, startAyah: 1 },
+  { number: 60, name: 'الحزب الستون', startPage: 591, startSurah: 87, startAyah: 1 },
+];
+
+export function getHizbForPage(page: number): number {
+  let active = 1;
+  for (const h of HIZB_META) {
+    if (page >= h.startPage) active = h.number;
+    else break;
+  }
+  return active;
+}
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 

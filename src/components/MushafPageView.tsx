@@ -6,14 +6,23 @@ import {
   stripLeadingBasmala,
   toArabicDigits,
 } from '../data/quranMeta';
-import type { QuranAyah } from '../types/quran';
+import type { FontScaleMode, QuranAyah } from '../types/quran';
+import type { LargeSlide } from '../services/largePagination';
 import { AyahMedallion, FrameDivider, SurahHeaderCartouche } from './Ornaments';
 
 interface MushafPageViewProps {
   page: number;
   ayahs: QuranAyah[];
   isBookmarkedPage: boolean;
+  fontScale: FontScaleMode;
+  largeSlide?: LargeSlide;
 }
+
+const FONT_SCALE_FACTORS: Record<FontScaleMode, number> = {
+  small: 0.78,
+  medium: 0.94,
+  large: 1.0,
+};
 
 interface SurahGroup {
   surahNumber: number;
@@ -51,6 +60,8 @@ export const MushafPageView = memo(function MushafPageView({
   page,
   ayahs,
   isBookmarkedPage,
+  fontScale,
+  largeSlide,
 }: MushafPageViewProps) {
   const frameBodyRef = useRef<HTMLDivElement | null>(null);
   const textWrapRef = useRef<HTMLDivElement | null>(null);
@@ -78,13 +89,16 @@ export const MushafPageView = memo(function MushafPageView({
   }, [ayahs]);
 
   const headerSurahNames = useMemo(() => {
+    const sourceNames = largeSlide
+      ? largeSlide.groups.map((g) => g.surahName)
+      : groups.map((g) => g.surahName);
     const unique = Array.from(
-      new Set(groups.map((g) => g.surahName.replace(/^سُورَةُ\s*/u, '').trim())),
+      new Set(sourceNames.map((n) => n.replace(/^سُورَةُ\s*/u, '').trim())),
     );
     return unique.join(' · ');
-  }, [groups]);
+  }, [groups, largeSlide]);
 
-  const currentJuz = ayahs[0]?.juz ?? 1;
+  const currentHizb = Math.ceil((ayahs[0]?.hizbQuarter ?? 1) / 4);
   const isOpeningSpread = page === 1 || page === 2;
 
   const [renderMetrics, setRenderMetrics] = useState<FitMetrics>(() => ({
@@ -107,7 +121,27 @@ export const MushafPageView = memo(function MushafPageView({
 
       // Leave tiny safety breathing room inside border so descenders/diacritics never clip
       const targetH = Math.max(80, availH - 4);
-      const cacheKey = `${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}`;
+
+      if (largeSlide) {
+        // Large-print paginated mode: keep big readable font, only clamp gently if a glyph overflows by a few px
+        let safeFs = largeSlide.fontPx;
+        inner.style.lineHeight = String(largeSlide.lineHeight);
+        inner.style.fontSize = `${safeFs}px`;
+        while (
+          (inner.scrollHeight > targetH || inner.scrollWidth > availW + 2) &&
+          safeFs > 20
+        ) {
+          safeFs = Math.round((safeFs - 0.5) * 10) / 10;
+          inner.style.fontSize = `${safeFs}px`;
+        }
+        const res: FitMetrics = { fs: safeFs, lh: largeSlide.lineHeight };
+        setRenderMetrics((prev) =>
+          prev.fs === res.fs && prev.lh === res.lh ? prev : res,
+        );
+        return;
+      }
+
+      const cacheKey = `${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}:${fontScale}`;
       const cached = FIT_CACHE.get(cacheKey);
       if (cached) {
         inner.style.fontSize = `${cached.fs}px`;
@@ -125,7 +159,7 @@ export const MushafPageView = memo(function MushafPageView({
 
       inner.style.lineHeight = String(lh);
 
-      // Fast binary search (~7 passes) to find the largest font size that fills the entire frame cleanly
+      // Fast binary search (~8 passes) to find the largest font size that fits inside the frame
       for (let i = 0; i < 8; i += 1) {
         const mid = (low + high) / 2;
         inner.style.fontSize = `${mid.toFixed(1)}px`;
@@ -139,20 +173,33 @@ export const MushafPageView = memo(function MushafPageView({
 
       // If still slightly tight at min size, tighten line-height gently
       let finalLh = lh;
-      let finalFs = Math.floor(best * 10) / 10;
-      inner.style.fontSize = `${finalFs}px`;
+      let maxFitFs = Math.floor(best * 10) / 10;
+      inner.style.fontSize = `${maxFitFs}px`;
       if (inner.scrollHeight > targetH) {
         finalLh = 1.56;
         inner.style.lineHeight = String(finalLh);
-        while (inner.scrollHeight > targetH && finalFs > 10) {
-          finalFs = Math.round((finalFs - 0.5) * 10) / 10;
-          inner.style.fontSize = `${finalFs}px`;
+        while (inner.scrollHeight > targetH && maxFitFs > 10) {
+          maxFitFs = Math.round((maxFitFs - 0.5) * 10) / 10;
+          inner.style.fontSize = `${maxFitFs}px`;
         }
       }
 
+      // Apply user preference (small / medium / large) strictly BELOW maxFitFs so text NEVER overflows!
+      const factor = FONT_SCALE_FACTORS[fontScale] ?? 0.89;
+      let finalFs = Math.max(10, Math.floor(maxFitFs * factor * 10) / 10);
+      inner.style.fontSize = `${finalFs}px`;
+      inner.style.lineHeight = String(finalLh);
+
+      // Final hard safety clamp against rounding or ligature expansion
+      while (
+        (inner.scrollHeight > targetH || inner.scrollWidth > availW + 2) &&
+        finalFs > 10
+      ) {
+        finalFs = Math.round((finalFs - 0.4) * 10) / 10;
+        inner.style.fontSize = `${finalFs}px`;
+      }
+
       const result: FitMetrics = { fs: finalFs, lh: finalLh };
-      inner.style.fontSize = `${result.fs}px`;
-      inner.style.lineHeight = String(result.lh);
       cacheFit(cacheKey, result);
       setRenderMetrics((prev) =>
         prev.fs === result.fs && prev.lh === result.lh ? prev : result,
@@ -162,7 +209,7 @@ export const MushafPageView = memo(function MushafPageView({
     measure();
 
     // Re-measure cleanly once Amiri Quran webfont finishes loading
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         if (!disposed) {
           FIT_CACHE.clear();
@@ -172,21 +219,31 @@ export const MushafPageView = memo(function MushafPageView({
     }
 
     let resizeTimer: number | null = null;
+    const scheduleMeasure = () => {
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(measure, 80);
+    };
+
     const ro =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            if (resizeTimer) window.clearTimeout(resizeTimer);
-            resizeTimer = window.setTimeout(measure, 80);
-          })
+        ? new ResizeObserver(scheduleMeasure)
         : null;
-    ro?.observe(container);
+    if (ro) {
+      ro.observe(container);
+    } else {
+      window.addEventListener('resize', scheduleMeasure);
+    }
 
     return () => {
       disposed = true;
       if (resizeTimer) window.clearTimeout(resizeTimer);
-      ro?.disconnect();
+      if (ro) {
+        ro.disconnect();
+      } else {
+        window.removeEventListener('resize', scheduleMeasure);
+      }
     };
-  }, [isOpeningSpread, page, ayahs.length]);
+  }, [isOpeningSpread, page, ayahs.length, fontScale, largeSlide]);
 
   return (
     <article
@@ -236,7 +293,7 @@ export const MushafPageView = memo(function MushafPageView({
         >
           <span className="truncate">سورة {headerSurahNames}</span>
           <span className="whitespace-nowrap shrink-0 tabular-nums">
-            الجزء {toArabicDigits(currentJuz)}
+            الحزب {toArabicDigits(currentHizb)}
           </span>
         </header>
 
@@ -253,56 +310,109 @@ export const MushafPageView = memo(function MushafPageView({
               lineHeight: renderMetrics.lh,
             }}
           >
-            {groups.map((group) => (
-              <section key={`${page}-${group.surahNumber}`} className="mb-1 last:mb-0">
-                {group.startsHere && (
-                  <>
-                    <SurahHeaderCartouche
-                      name={group.surahName}
-                      surahNumber={group.surahNumber}
-                      revelationLabel={getRevelationLabel(group.revelationType)}
-                      ayahCount={group.ayahCount}
-                    />
-                    {group.surahNumber !== 1 && group.surahNumber !== 9 && (
-                      <div
-                        className="font-quran text-center my-1"
-                        style={{
-                          fontSize: '0.9em',
-                          lineHeight: 1.55,
-                          color: 'var(--text-ink)',
-                        }}
-                      >
-                        {BASMALA_TEXT}
-                      </div>
-                    )}
-                  </>
-                )}
+            {largeSlide ? (
+              largeSlide.groups.map((group) => (
+                <section key={`${page}-${largeSlide.slideIndex}-${group.surahNumber}`} className="mb-1.5 last:mb-0">
+                  {group.startsHere && (
+                    <>
+                      <SurahHeaderCartouche
+                        name={group.surahName}
+                        surahNumber={group.surahNumber}
+                        revelationLabel={getRevelationLabel(group.revelationType)}
+                        ayahCount={group.ayahCount}
+                      />
+                      {group.surahNumber !== 1 && group.surahNumber !== 9 && (
+                        <div
+                          className="font-quran text-center my-1"
+                          style={{
+                            fontSize: '0.88em',
+                            lineHeight: 1.55,
+                            color: 'var(--text-ink)',
+                          }}
+                        >
+                          {BASMALA_TEXT}
+                        </div>
+                      )}
+                    </>
+                  )}
 
-                <p
-                  className={`font-quran ${
-                    isOpeningSpread ? 'text-center' : 'mushaf-text-flow'
-                  }`}
-                  style={{
-                    color: 'var(--text-ink)',
-                  }}
-                >
-                  {group.ayahs.map((ayah) => {
-                    const displayText = stripLeadingBasmala(
-                      ayah.text,
-                      group.surahNumber,
-                      ayah.numberInSurah,
-                    );
-
-                    return (
-                      <span key={ayah.number}>
-                        {displayText}
-                        <AyahMedallion number={ayah.numberInSurah} />{' '}
+                  <p
+                    className={`font-quran ${
+                      isOpeningSpread && largeSlide.totalSlides === 1
+                        ? 'text-center'
+                        : 'mushaf-text-flow'
+                    }`}
+                    style={{
+                      color: 'var(--text-ink)',
+                    }}
+                  >
+                    {group.segments.map((seg) => (
+                      <span key={seg.key}>
+                        {seg.text}
+                        {seg.showMedallion ? (
+                          <>
+                            <AyahMedallion number={seg.ayahNumberInSurah} />{' '}
+                          </>
+                        ) : (
+                          ' '
+                        )}
                       </span>
-                    );
-                  })}
-                </p>
-              </section>
-            ))}
+                    ))}
+                  </p>
+                </section>
+              ))
+            ) : (
+              groups.map((group) => (
+                <section key={`${page}-${group.surahNumber}`} className="mb-1 last:mb-0">
+                  {group.startsHere && (
+                    <>
+                      <SurahHeaderCartouche
+                        name={group.surahName}
+                        surahNumber={group.surahNumber}
+                        revelationLabel={getRevelationLabel(group.revelationType)}
+                        ayahCount={group.ayahCount}
+                      />
+                      {group.surahNumber !== 1 && group.surahNumber !== 9 && (
+                        <div
+                          className="font-quran text-center my-1"
+                          style={{
+                            fontSize: '0.9em',
+                            lineHeight: 1.55,
+                            color: 'var(--text-ink)',
+                          }}
+                        >
+                          {BASMALA_TEXT}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  <p
+                    className={`font-quran ${
+                      isOpeningSpread ? 'text-center' : 'mushaf-text-flow'
+                    }`}
+                    style={{
+                      color: 'var(--text-ink)',
+                    }}
+                  >
+                    {group.ayahs.map((ayah) => {
+                      const displayText = stripLeadingBasmala(
+                        ayah.text,
+                        group.surahNumber,
+                        ayah.numberInSurah,
+                      );
+
+                      return (
+                        <span key={ayah.number}>
+                          {displayText}
+                          <AyahMedallion number={ayah.numberInSurah} />{' '}
+                        </span>
+                      );
+                    })}
+                  </p>
+                </section>
+              ))
+            )}
           </div>
         </div>
 
@@ -328,8 +438,11 @@ export const MushafPageView = memo(function MushafPageView({
             <span
               className="w-16 text-left tabular-nums"
               style={{ color: 'var(--text-muted)' }}
+              aria-hidden={!largeSlide || largeSlide.totalSlides <= 1}
             >
-              حزب {toArabicDigits(Math.ceil((ayahs[0]?.hizbQuarter ?? 1) / 4))}
+              {largeSlide && largeSlide.totalSlides > 1
+                ? `${toArabicDigits(largeSlide.slideIndex + 1)} / ${toArabicDigits(largeSlide.totalSlides)}`
+                : ''}
             </span>
           </div>
         </footer>

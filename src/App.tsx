@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TOTAL_MUSHAF_PAGES, getSurahMeta, toArabicDigits } from './data/quranMeta';
+import { TOTAL_MUSHAF_PAGES, getHizbForPage, getSurahMeta, toArabicDigits } from './data/quranMeta';
 import { fetchMushafPage } from './services/quranApi';
 import {
   checkWebReminders,
@@ -67,6 +67,7 @@ export default function App() {
   const [readPages, setReadPages] = useState<number[]>(() => loadReadPages());
 
   const [currentPage, setCurrentPage] = useState<number>(() => loadLastRead()?.page ?? 1);
+  const [currentSubPage, setCurrentSubPage] = useState<number>(() => loadLastRead()?.subPage ?? 0);
   const [currentSurahNumber, setCurrentSurahNumber] = useState<number>(
     () => loadLastRead()?.surahNumber ?? 1,
   );
@@ -155,6 +156,7 @@ export default function App() {
   // Always keep latest reading position in a ref for instant synchronous save on exit/background
   const currentPosRef = useRef<LastReadState>({
     page: currentPage,
+    subPage: currentSubPage,
     surahNumber: currentSurahNumber,
     surahName: getSurahMeta(currentSurahNumber)?.name ?? '',
     updatedAt: Date.now(),
@@ -178,6 +180,7 @@ export default function App() {
       '';
     const nextPos: LastReadState = {
       page: currentPage,
+      subPage: currentSubPage,
       surahNumber: sNum,
       surahName: sName,
       ayahNumber: chosenAyah?.number,
@@ -186,7 +189,7 @@ export default function App() {
     };
     currentPosRef.current = nextPos;
     saveLastRead(nextPos);
-  }, [currentPage, currentSurahNumber, pagesData]);
+  }, [currentPage, currentSubPage, currentSurahNumber, pagesData]);
 
   // Auto-save reading position immediately on app exit/background
   useEffect(() => {
@@ -298,6 +301,7 @@ export default function App() {
           setCurrentSurahNumber(sNum);
           const nextLast: LastReadState = {
             page: currentPage,
+            subPage: currentSubPage,
             surahNumber: sNum,
             surahName: sName,
             ayahNumber: chosen.number,
@@ -347,12 +351,13 @@ export default function App() {
 
     setSavedBookmark({
       page: currentPage,
+      subPage: currentSubPage,
       surahNumber: sNum,
       surahName: sName,
       updatedAt: Date.now(),
     });
     showToast(`تم حفظ العلامة عند صفحة ${toArabicDigits(currentPage)}`);
-  }, [currentPage, currentPageAyahs, currentSurahNumber, showToast]);
+  }, [currentPage, currentSubPage, currentPageAyahs, currentSurahNumber, showToast]);
 
   const handleGoToBookmark = useCallback(() => {
     if (!savedBookmark) {
@@ -360,22 +365,34 @@ export default function App() {
       return;
     }
     setCurrentPage(savedBookmark.page);
+    setCurrentSubPage(settings.fontScale === 'large' ? savedBookmark.subPage ?? 0 : 0);
     setCurrentSurahNumber(savedBookmark.surahNumber);
     setHudVisible(false);
     showToast(`انتقلت إلى العلامة · صفحة ${toArabicDigits(savedBookmark.page)}`);
-  }, [savedBookmark, showToast]);
+  }, [savedBookmark, settings.fontScale, showToast]);
 
   const goToPage = useCallback((page: number) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
     preferredSurahRef.current = null;
     setCurrentPage(safe);
+    setCurrentSubPage(0);
   }, []);
+
+  const handleSlideChange = useCallback((page: number, subPage: number) => {
+    const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
+    if (safe !== currentPage) {
+      preferredSurahRef.current = null;
+    }
+    setCurrentPage(safe);
+    setCurrentSubPage(Math.max(0, subPage));
+  }, [currentPage]);
 
   const goToSurah = useCallback((surahNum: number) => {
     const safe = Math.max(1, Math.min(114, Math.floor(surahNum)));
     const meta = getSurahMeta(safe);
     preferredSurahRef.current = safe;
     setCurrentSurahNumber(safe);
+    setCurrentSubPage(0);
     if (meta) {
       setCurrentPage(meta.startPage);
     }
@@ -446,11 +463,13 @@ export default function App() {
     activeSurahAyah?.surah?.name?.replace(/^سُورَةُ\s*/u, '').trim() ??
     currentSurahMeta?.name ??
     '';
-  const currentJuz = activeSurahAyah?.juz ?? currentSurahMeta?.juz ?? 1;
+  const currentHizb = activeSurahAyah?.hizbQuarter
+    ? Math.ceil(activeSurahAyah.hizbQuarter / 4)
+    : getHizbForPage(currentPage);
 
   return (
     <div
-      className="h-[100dvh] w-full overflow-hidden flex flex-col relative select-none"
+      className="app-shell w-full overflow-hidden flex flex-col relative select-none"
       style={{
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-ink)',
@@ -460,19 +479,26 @@ export default function App() {
         userSelect: 'none',
       }}
     >
-      {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
+      {showSplash && (
+        <SplashScreen
+          ready={!loading || Boolean(pagesData[currentPage]?.length)}
+          onFinish={handleSplashFinish}
+        />
+      )}
 
       {/* Full-Screen Slide-Only Mushaf Reading Area */}
       <main className="flex-1 min-h-0 w-full overflow-hidden">
         <MushafSlidePager
           currentPage={currentPage}
+          currentSubPage={currentSubPage}
           pagesData={pagesData}
           loadingCurrent={loading}
           errorCurrent={error}
           onRetry={() => setReloadToken((n) => n + 1)}
-          onPageChange={goToPage}
+          onSlideChange={handleSlideChange}
           onTapPage={handleTapPage}
           savedBookmarkPage={savedBookmark?.page ?? null}
+          fontScale={settings.fontScale}
         />
       </main>
 
@@ -481,7 +507,7 @@ export default function App() {
         visible={hudVisible}
         currentPage={currentPage}
         currentSurahName={currentSurahName}
-        currentJuz={currentJuz}
+        currentHizb={currentHizb}
         savedBookmark={savedBookmark}
         toastMessage={toastMessage}
         onOpenSurahs={() => {
@@ -489,8 +515,8 @@ export default function App() {
           setIndexOpen(true);
           setHudVisible(false);
         }}
-        onOpenJuz={() => {
-          setIndexTab('juz');
+        onOpenHizb={() => {
+          setIndexTab('hizb');
           setIndexOpen(true);
           setHudVisible(false);
         }}
@@ -500,7 +526,6 @@ export default function App() {
           setSettingsOpen(true);
           setHudVisible(false);
         }}
-        onScrubPage={goToPage}
       />
 
       {/* Modals & Drawers */}
@@ -524,7 +549,12 @@ export default function App() {
         isOpen={settingsOpen}
         settings={settings}
         reminders={reminders}
-        onUpdate={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+        onUpdate={(patch) => {
+          if (patch.fontScale && patch.fontScale !== settings.fontScale) {
+            setCurrentSubPage(0);
+          }
+          setSettings((prev) => ({ ...prev, ...patch }));
+        }}
         onUpdateReminders={setReminders}
         onClose={() => setSettingsOpen(false)}
       />

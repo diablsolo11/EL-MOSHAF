@@ -5,7 +5,7 @@ import {
   requestNotificationPermission,
   type PermissionState,
 } from '../services/notifications';
-import type { ReaderSettings, RemindersConfig, ThemeMode } from '../types/quran';
+import type { FontScaleMode, ReaderSettings, RemindersConfig, ThemeMode } from '../types/quran';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -27,6 +27,16 @@ const THEMES: Array<{
   { id: 'parchment', label: 'أبيض', swatch: '#fffdf8', ink: '#1b1814' },
   { id: 'sepia', label: 'دافئ', swatch: '#f5ebd7', ink: '#291f15' },
   { id: 'night', label: 'أسود', swatch: '#191b1d', ink: '#ece6db' },
+];
+
+const FONT_SCALES: Array<{
+  id: FontScaleMode;
+  label: string;
+  previewClass: string;
+}> = [
+  { id: 'small', label: 'صغير', previewClass: 'text-base' },
+  { id: 'medium', label: 'متوسط', previewClass: 'text-xl' },
+  { id: 'large', label: 'كبير', previewClass: 'text-2xl' },
 ];
 
 function pad2(n: number): string {
@@ -124,7 +134,7 @@ export function SettingsModal({
       />
 
       <section
-        className="relative z-10 w-full max-w-md rounded-t-sm sm:rounded-sm border p-5 sm:p-6 space-y-6 max-h-[86dvh] overflow-y-auto"
+        className="settings-sheet relative z-10 w-full max-w-md rounded-t-sm sm:rounded-sm border p-5 sm:p-6 space-y-6 overflow-y-auto"
         style={{
           paddingBottom: 'calc(var(--safe-bottom) + 1rem)',
           backgroundColor: 'var(--bg-page)',
@@ -190,6 +200,45 @@ export function SettingsModal({
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             خيار «النظام» يغيّر المظهر تلقائياً حسب وضع الهاتف (فاتح أو داكن).
+          </p>
+        </div>
+
+        {/* Font Scale Selection (strictly bounded inside page frame) */}
+        <div className="pt-4 border-t space-y-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+          <h3 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+            حجم الخط
+          </h3>
+          <div className="grid grid-cols-3 gap-2">
+            {FONT_SCALES.map((f) => {
+              const active = settings.fontScale === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onUpdate({ fontScale: f.id })}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-sm border cursor-pointer transition-colors min-h-[64px]"
+                  style={{
+                    borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
+                    backgroundColor: active ? 'var(--highlight-ayah)' : 'transparent',
+                    color: active ? 'var(--accent-primary)' : 'var(--text-ink)',
+                  }}
+                  aria-pressed={active}
+                >
+                  <span className={`font-amiri font-bold leading-none ${f.previewClass}`}>
+                    أ
+                  </span>
+                  <span
+                    className="text-[11px] font-medium whitespace-nowrap"
+                    style={{ color: active ? 'var(--accent-primary)' : 'var(--text-ink)' }}
+                  >
+                    {f.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+            في وضع «كبير» يكبر الخط بشكل واضح وتتوزّع الآيات تلقائياً على شرائح إضافية بالسحب دون أي قص أو خروج عن الإطار.
           </p>
         </div>
 

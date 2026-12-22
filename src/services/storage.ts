@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   theme: 'system',
   readingMode: 'page',
   fontSize: 22,
+  fontScale: 'medium',
   reciterId: 'ar.yasserdosari',
   showInlineTranslation: false,
 };
@@ -50,7 +51,11 @@ function safeWrite<T>(key: string, value: T): void {
 }
 
 export function loadSettings(): ReaderSettings {
-  return { ...DEFAULT_SETTINGS, ...safeRead<Partial<ReaderSettings>>(KEYS.settings, {}) };
+  const merged = { ...DEFAULT_SETTINGS, ...safeRead<Partial<ReaderSettings>>(KEYS.settings, {}) };
+  if (merged.fontScale !== 'small' && merged.fontScale !== 'medium' && merged.fontScale !== 'large') {
+    merged.fontScale = 'medium';
+  }
+  return merged;
 }
 
 export function saveSettings(settings: ReaderSettings): void {

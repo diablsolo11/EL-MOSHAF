@@ -13,30 +13,28 @@ interface BottomHudProps {
   visible: boolean;
   currentPage: number;
   currentSurahName: string;
-  currentJuz: number;
+  currentHizb: number;
   savedBookmark: SavedBookmark | null;
   toastMessage: string | null;
   onOpenSurahs: () => void;
-  onOpenJuz: () => void;
+  onOpenHizb: () => void;
   onSaveBookmark: () => void;
   onGoToBookmark: () => void;
   onOpenSettings: () => void;
-  onScrubPage: (page: number) => void;
 }
 
 export function BottomHud({
   visible,
   currentPage,
   currentSurahName,
-  currentJuz,
+  currentHizb,
   savedBookmark,
   toastMessage,
   onOpenSurahs,
-  onOpenJuz,
+  onOpenHizb,
   onSaveBookmark,
   onGoToBookmark,
   onOpenSettings,
-  onScrubPage,
 }: BottomHudProps) {
   const isCurrentBookmarked = savedBookmark?.page === currentPage;
 
@@ -70,7 +68,7 @@ export function BottomHud({
               className="text-xs tabular-nums whitespace-nowrap shrink-0"
               style={{ color: 'var(--text-secondary)' }}
             >
-              الجزء {toArabicDigits(currentJuz)}
+              الحزب {toArabicDigits(currentHizb)}
               <span className="mx-1.5" aria-hidden="true">·</span>
               صفحة {toArabicDigits(currentPage)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)}
             </span>
@@ -119,32 +117,7 @@ export function BottomHud({
             boxShadow: '0 -4px 16px rgba(0,0,0,0.12)',
           }}
         >
-          <div className="max-w-[700px] mx-auto space-y-2.5">
-            {/* Silent Page Slider */}
-            <div className="flex items-center gap-3 px-2">
-              <span
-                className="text-[11px] tabular-nums w-8 text-right shrink-0"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {toArabicDigits(currentPage)}
-              </span>
-              <input
-                type="range"
-                min={1}
-                max={TOTAL_MUSHAF_PAGES}
-                value={currentPage}
-                onChange={(e) => onScrubPage(Number(e.target.value))}
-                className="flex-1 h-1.5 accent-[var(--accent-primary)] cursor-pointer"
-                aria-label="شريط الانتقال بين الصفحات"
-              />
-              <span
-                className="text-[11px] tabular-nums w-8 text-left shrink-0"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {toArabicDigits(TOTAL_MUSHAF_PAGES)}
-              </span>
-            </div>
-
+          <div className="max-w-[700px] mx-auto">
             {/* 5 Clean Icon Controls */}
             <div className="flex items-stretch justify-between gap-1">
               <button
@@ -160,13 +133,13 @@ export function BottomHud({
 
               <button
                 type="button"
-                onClick={onOpenJuz}
+                onClick={onOpenHizb}
                 className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
-                aria-label="الأجزاء"
+                aria-label="الأحزاب"
               >
                 <Layers className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">الأجزاء</span>
+                <span className="text-[11px] font-medium whitespace-nowrap">الأحزاب</span>
               </button>
 
               <button

@@ -1,5 +1,7 @@
 export type ThemeMode = 'system' | 'parchment' | 'sepia' | 'night';
 
+export type FontScaleMode = 'small' | 'medium' | 'large';
+
 export type ReadingMode = 'page' | 'surah';
 
 export type RevelationType = 'Meccan' | 'Medinan';
@@ -15,6 +17,14 @@ export interface SurahMeta {
 }
 
 export interface JuzMeta {
+  number: number;
+  name: string;
+  startPage: number;
+  startSurah: number;
+  startAyah: number;
+}
+
+export interface HizbMeta {
   number: number;
   name: string;
   startPage: number;
@@ -53,6 +63,7 @@ export interface QuranAyah {
 
 export interface SavedBookmark {
   page: number;
+  subPage?: number;
   surahNumber: number;
   surahName: string;
   updatedAt: number;
@@ -72,6 +83,7 @@ export interface BookmarkItem {
 
 export interface LastReadState {
   page: number;
+  subPage?: number;
   surahNumber: number;
   surahName: string;
   ayahNumber?: number;
@@ -82,7 +94,8 @@ export interface LastReadState {
 export interface ReaderSettings {
   theme: ThemeMode;
   readingMode: ReadingMode;
-  fontSize: number; // px for Quran text
+  fontSize: number; // legacy field retained for stored settings compatibility
+  fontScale: FontScaleMode;
   reciterId: string;
   showInlineTranslation: boolean;
 }

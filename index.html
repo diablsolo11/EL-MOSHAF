@@ -23,6 +23,46 @@
         background-color: #093b2c;
         margin: 0;
         padding: 0;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+      }
+      .boot-splash {
+        position: fixed;
+        top: 0; right: 0; bottom: 0; left: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        background-color: #093b2c;
+        background-image: radial-gradient(circle at 50% 42%, #115f46 0%, #093b2c 52%, #052219 100%);
+        color: #f6f1e6;
+        font-family: "Amiri", "Traditional Arabic", serif;
+        text-align: center;
+        padding: 36px 24px 32px;
+        box-sizing: border-box;
+      }
+      .boot-title {
+        font-size: 36px;
+        font-weight: 700;
+        margin: 0;
+        line-height: 1.3;
+        color: #f6f1e6;
+      }
+      .boot-sub {
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        color: rgba(246, 241, 230, 0.9);
+        margin: 6px 0 2px;
+      }
+      .boot-brand {
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.28em;
+        color: #dfc076;
+        margin: 0;
+        direction: ltr;
       }
     </style>
     <script>
@@ -53,7 +93,26 @@
     />
   </head>
   <body style="background-color:#093b2c;margin:0">
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-splash" aria-hidden="true">
+        <div style="height:24px"></div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:24px">
+          <h1 class="boot-title">المصحف الشريف</h1>
+          <svg viewBox="0 0 512 512" width="144" height="144" aria-hidden="true">
+            <rect width="512" height="512" rx="112" fill="#094231" stroke="#cda657" stroke-opacity="0.34" stroke-width="6"/>
+            <path d="M78 216 Q72 216 72 224 V358 Q72 368 82 368 H222 Q242 368 256 382 Q270 368 290 368 H430 Q440 368 440 358 V224 Q440 216 434 216 Z" fill="#06291e" stroke="#d9b974" stroke-width="11" stroke-linejoin="round"/>
+            <path d="M96 196 Q172 182 256 218 V352 Q174 322 96 340 Z" fill="#fbf5e7" stroke="#d9b974" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M416 196 Q340 182 256 218 V352 Q338 322 416 340 Z" fill="#fbf5e7" stroke="#d9b974" stroke-width="6" stroke-linejoin="round"/>
+            <line x1="256" y1="216" x2="256" y2="354" stroke="#9e762c" stroke-width="5" stroke-linecap="round"/>
+            <path d="M244 344 H268 V422 L256 408 L244 422 Z" fill="#d9b974"/>
+          </svg>
+        </div>
+        <div>
+          <p class="boot-sub">من تطوير</p>
+          <p class="boot-brand">RED FOX</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

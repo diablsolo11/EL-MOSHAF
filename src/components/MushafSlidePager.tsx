@@ -1,18 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { TOTAL_MUSHAF_PAGES } from '../data/quranMeta';
-import type { QuranAyah } from '../types/quran';
+import {
+  clearLargePaginationCache,
+  paginateAyahsForLargeMode,
+  type LargeSlide,
+} from '../services/largePagination';
+import type { FontScaleMode, QuranAyah } from '../types/quran';
 import { MushafPageView } from './MushafPageView';
+
+export interface SlideSlot {
+  page: number;
+  subPage: number;
+}
 
 interface MushafSlidePagerProps {
   currentPage: number;
+  currentSubPage: number;
   pagesData: Record<number, QuranAyah[]>;
   loadingCurrent: boolean;
   errorCurrent: string | null;
   onRetry: () => void;
-  onPageChange: (page: number) => void;
+  onSlideChange: (page: number, subPage: number) => void;
   onTapPage: () => void;
   savedBookmarkPage: number | null;
+  fontScale: FontScaleMode;
 }
 
 interface DragState {
@@ -27,20 +39,35 @@ interface DragState {
 
 const SLIDE_DURATION_MS = 260;
 
+/** Approximate inner text area inside MushafPageView's double border, header & footer */
+function computeInnerFrameSize(outerW: number, outerH: number): { w: number; h: number } {
+  const isSm = outerW >= 640;
+  const sheetW = Math.min(860, outerW - (isSm ? 24 : 4));
+  const innerPadX = isSm ? 58 : 26;
+  const innerPadY = isSm ? 104 : 88;
+  return {
+    w: Math.max(200, sheetW - innerPadX),
+    h: Math.max(180, outerH - innerPadY),
+  };
+}
+
 /**
  * Symmetric 3-layer absolute-positioned RTL Mushaf carousel.
- * Guarantees BOTH Next (swipe right -> page + 1) AND Previous (swipe left -> page - 1)
- * animate smoothly with identical physics on mobile touch and desktop mouse.
+ * Supports BOTH classic 604-page mode (`small` / `medium`)
+ * AND large-print multi-slide mode (`large`) where ayahs flow cleanly
+ * into extra horizontal slides with zero clipping and zero vertical scroll.
  */
 export function MushafSlidePager({
   currentPage,
+  currentSubPage,
   pagesData,
   loadingCurrent,
   errorCurrent,
   onRetry,
-  onPageChange,
+  onSlideChange,
   onTapPage,
   savedBookmarkPage,
+  fontScale,
 }: MushafSlidePagerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -50,9 +77,121 @@ export function MushafSlidePager({
   const [dragOffset, setDragOffset] = useState(0);
   const [animatingTo, setAnimatingTo] = useState<'center' | 'next' | 'prev' | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [containerSize, setContainerSize] = useState<{ w: number; h: number }>({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? Math.max(420, window.innerHeight - 60) : 760,
+  });
+  const [fontVersion, setFontVersion] = useState(0);
 
-  const prevPage = currentPage > 1 ? currentPage - 1 : null;
-  const nextPage = currentPage < TOTAL_MUSHAF_PAGES ? currentPage + 1 : null;
+  // Measure pager viewport accurately for large-print pagination
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        setContainerSize((prev) =>
+          Math.abs(prev.w - w) < 2 && Math.abs(prev.h - h) < 2 ? prev : { w, h },
+        );
+      }
+    };
+
+    update();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (ro) {
+      ro.observe(el);
+    } else {
+      window.addEventListener('resize', update);
+    }
+
+    return () => {
+      if (ro) ro.disconnect();
+      else window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  // Re-paginate large-print slides once Amiri Quran webfont finishes loading
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts || !document.fonts.ready) {
+      return;
+    }
+    let alive = true;
+    document.fonts.ready.then(() => {
+      if (!alive) return;
+      clearLargePaginationCache();
+      setFontVersion((v) => v + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const isLargeMode = fontScale === 'large';
+  const frameSize = useMemo(
+    () => computeInnerFrameSize(containerSize.w, containerSize.h),
+    [containerSize.w, containerSize.h],
+  );
+
+  // Build cached LargeSlide arrays strictly for current & adjacent Mushaf pages
+  const currSlides = useMemo<LargeSlide[] | null>(() => {
+    if (!isLargeMode) return null;
+    const ayahs = pagesData[currentPage];
+    if (!ayahs || ayahs.length === 0) return null;
+    // fontVersion triggers clean re-pagination after webfont loads
+    void fontVersion;
+    return paginateAyahsForLargeMode(currentPage, ayahs, frameSize.w, frameSize.h);
+  }, [isLargeMode, pagesData, currentPage, frameSize.w, frameSize.h, fontVersion]);
+
+  const prevPageSlides = useMemo<LargeSlide[] | null>(() => {
+    if (!isLargeMode || currentPage <= 1) return null;
+    const ayahs = pagesData[currentPage - 1];
+    if (!ayahs || ayahs.length === 0) return null;
+    void fontVersion;
+    return paginateAyahsForLargeMode(currentPage - 1, ayahs, frameSize.w, frameSize.h);
+  }, [isLargeMode, pagesData, currentPage, frameSize.w, frameSize.h, fontVersion]);
+
+  const nextPageSlides = useMemo<LargeSlide[] | null>(() => {
+    if (!isLargeMode || currentPage >= TOTAL_MUSHAF_PAGES) return null;
+    const ayahs = pagesData[currentPage + 1];
+    if (!ayahs || ayahs.length === 0) return null;
+    void fontVersion;
+    return paginateAyahsForLargeMode(currentPage + 1, ayahs, frameSize.w, frameSize.h);
+  }, [isLargeMode, pagesData, currentPage, frameSize.w, frameSize.h, fontVersion]);
+
+  const safeSubPage = currSlides
+    ? Math.max(0, Math.min(currSlides.length - 1, currentSubPage))
+    : 0;
+
+  // Clamp parent subPage cleanly if screen resized / font loaded and slide count shrank
+  useEffect(() => {
+    if (isLargeMode && currSlides && currentSubPage >= currSlides.length) {
+      onSlideChange(currentPage, Math.max(0, currSlides.length - 1));
+    }
+  }, [isLargeMode, currSlides, currentSubPage, currentPage, onSlideChange]);
+
+  const nextSlot: SlideSlot | null = useMemo(() => {
+    if (isLargeMode && currSlides && safeSubPage < currSlides.length - 1) {
+      return { page: currentPage, subPage: safeSubPage + 1 };
+    }
+    if (currentPage < TOTAL_MUSHAF_PAGES) {
+      return { page: currentPage + 1, subPage: 0 };
+    }
+    return null;
+  }, [isLargeMode, currSlides, safeSubPage, currentPage]);
+
+  const prevSlot: SlideSlot | null = useMemo(() => {
+    if (isLargeMode && safeSubPage > 0) {
+      return { page: currentPage, subPage: safeSubPage - 1 };
+    }
+    if (currentPage > 1) {
+      const targetSub =
+        isLargeMode && prevPageSlides ? Math.max(0, prevPageSlides.length - 1) : 0;
+      return { page: currentPage - 1, subPage: targetSub };
+    }
+    return null;
+  }, [isLargeMode, safeSubPage, currentPage, prevPageSlides]);
 
   useEffect(() => {
     return () => {
@@ -62,7 +201,7 @@ export function MushafSlidePager({
     };
   }, []);
 
-  // Reset cleanly whenever currentPage changes externally or after commit
+  // Reset cleanly whenever current slide changes
   useEffect(() => {
     if (commitTimerRef.current) {
       window.clearTimeout(commitTimerRef.current);
@@ -72,7 +211,7 @@ export function MushafSlidePager({
     setAnimatingTo(null);
     setDragOffset(0);
     setIsDragging(false);
-  }, [currentPage]);
+  }, [currentPage, safeSubPage]);
 
   const finishTransition = (direction: 'next' | 'prev' | 'center') => {
     if (commitTimerRef.current) {
@@ -90,7 +229,7 @@ export function MushafSlidePager({
       return;
     }
 
-    const target = direction === 'next' ? nextPage : prevPage;
+    const target = direction === 'next' ? nextSlot : prevSlot;
     if (!target) {
       finishTransition('center');
       return;
@@ -103,7 +242,7 @@ export function MushafSlidePager({
     commitTimerRef.current = window.setTimeout(() => {
       animatingRef.current = false;
       setAnimatingTo(null);
-      onPageChange(target);
+      onSlideChange(target.page, target.subPage);
     }, SLIDE_DURATION_MS);
   };
 
@@ -114,7 +253,7 @@ export function MushafSlidePager({
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    const now = performance.now();
+    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -133,7 +272,7 @@ export function MushafSlidePager({
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     drag.lastX = e.clientX;
-    drag.lastTime = performance.now();
+    drag.lastTime = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
 
     if (drag.axis === 'none') {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
@@ -149,8 +288,7 @@ export function MushafSlidePager({
 
     if (drag.axis !== 'x') return;
 
-    // Gentle resistance when attempting to swipe past page 1 or page 604
-    if ((dx > 0 && !nextPage) || (dx < 0 && !prevPage)) {
+    if ((dx > 0 && !nextSlot) || (dx < 0 && !prevSlot)) {
       setDragOffset(dx * 0.2);
     } else {
       setDragOffset(dx);
@@ -165,7 +303,8 @@ export function MushafSlidePager({
     const endX = e.clientX || drag.lastX;
     const dx = endX - drag.startX;
     const dy = e.clientY - drag.startY;
-    const elapsed = Math.max(1, performance.now() - drag.startTime);
+    const nowEnd = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    const elapsed = Math.max(1, nowEnd - drag.startTime);
     const velocity = Math.abs(dx) / elapsed;
 
     // Clean single tap (no drag) strictly toggles the bottom icon bar
@@ -186,18 +325,17 @@ export function MushafSlidePager({
     const threshold = Math.min(62, width * 0.14);
 
     // Symmetric Arabic Mushaf book physics:
-    // Drag RIGHT (dx > 0) -> reveals NEXT page (from left edge)
-    // Drag LEFT  (dx < 0) -> reveals PREVIOUS page (from right edge)
-    if ((dx > threshold || (dx > 22 && velocity > 0.22)) && nextPage) {
+    // Drag RIGHT (dx > 0) -> reveals NEXT slide/page (from left edge)
+    // Drag LEFT  (dx < 0) -> reveals PREVIOUS slide/page (from right edge)
+    if ((dx > threshold || (dx > 22 && velocity > 0.22)) && nextSlot) {
       finishTransition('next');
-    } else if ((dx < -threshold || (dx < -22 && velocity > 0.22)) && prevPage) {
+    } else if ((dx < -threshold || (dx < -22 && velocity > 0.22)) && prevSlot) {
       finishTransition('prev');
     } else {
       finishTransition('center');
     }
   };
 
-  // Exact symmetric absolute panel transforms (zero flex percentage bugs!)
   const transition =
     animatingTo && !isDragging
       ? `transform ${SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
@@ -221,9 +359,17 @@ export function MushafSlidePager({
     prevTransform = 'translate3d(100%, 0, 0)';
   }
 
-  const renderPageContent = (pageNum: number | null, isCenter: boolean) => {
-    if (!pageNum) return null;
-    const ayahs = pagesData[pageNum];
+  const getSlideForSlot = (slot: SlideSlot): LargeSlide | undefined => {
+    if (!isLargeMode) return undefined;
+    if (slot.page === currentPage) return currSlides?.[slot.subPage];
+    if (slot.page === currentPage + 1) return nextPageSlides?.[slot.subPage];
+    if (slot.page === currentPage - 1) return prevPageSlides?.[slot.subPage];
+    return undefined;
+  };
+
+  const renderSlotContent = (slot: SlideSlot | null, isCenter: boolean) => {
+    if (!slot) return null;
+    const ayahs = pagesData[slot.page];
 
     if (isCenter && loadingCurrent && !ayahs) {
       return (
@@ -276,12 +422,16 @@ export function MushafSlidePager({
 
     return (
       <MushafPageView
-        page={pageNum}
+        page={slot.page}
         ayahs={ayahs}
-        isBookmarkedPage={savedBookmarkPage === pageNum}
+        isBookmarkedPage={savedBookmarkPage === slot.page}
+        fontScale={fontScale}
+        largeSlide={getSlideForSlot(slot)}
       />
     );
   };
+
+  const currSlot: SlideSlot = { page: currentPage, subPage: safeSubPage };
 
   return (
     <div
@@ -300,8 +450,8 @@ export function MushafSlidePager({
       }}
       aria-label="صفحات المصحف القابلة للسحب"
     >
-      {/* Next page (enters smoothly from LEFT when swiping RIGHT) */}
-      {nextPage && (
+      {/* Next slide/page (enters smoothly from LEFT when swiping RIGHT) */}
+      {nextSlot && (
         <div
           className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
           style={{
@@ -312,11 +462,11 @@ export function MushafSlidePager({
             contain: 'layout style paint',
           }}
         >
-          {renderPageContent(nextPage, false)}
+          {renderSlotContent(nextSlot, false)}
         </div>
       )}
 
-      {/* Current page (center) */}
+      {/* Current slide/page (center) */}
       <div
         className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
         style={{
@@ -327,11 +477,11 @@ export function MushafSlidePager({
           contain: 'layout style paint',
         }}
       >
-        {renderPageContent(currentPage, true)}
+        {renderSlotContent(currSlot, true)}
       </div>
 
-      {/* Previous page (enters smoothly from RIGHT when swiping LEFT) */}
-      {prevPage && (
+      {/* Previous slide/page (enters smoothly from RIGHT when swiping LEFT) */}
+      {prevSlot && (
         <div
           className="absolute inset-0 w-full h-full px-0.5 sm:px-3"
           style={{
@@ -342,7 +492,7 @@ export function MushafSlidePager({
             contain: 'layout style paint',
           }}
         >
-          {renderPageContent(prevPage, false)}
+          {renderSlotContent(prevSlot, false)}
         </div>
       )}
     </div>

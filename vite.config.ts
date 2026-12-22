@@ -33,6 +33,10 @@ export default defineConfig(() => {
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
+    build: {
+      target: ['es2018', 'chrome64', 'safari12'],
+      cssTarget: ['chrome64', 'safari12'],
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

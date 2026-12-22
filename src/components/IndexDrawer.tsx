@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import {
-  JUZ_META,
+  HIZB_META,
   SURAHS_META,
   TOTAL_MUSHAF_PAGES,
   getRevelationLabel,
@@ -9,7 +9,7 @@ import {
 } from '../data/quranMeta';
 import type { SavedBookmark } from '../types/quran';
 
-export type IndexTab = 'surahs' | 'juz';
+export type IndexTab = 'surahs' | 'hizb';
 
 interface IndexDrawerProps {
   isOpen: boolean;
@@ -85,7 +85,7 @@ export function IndexDrawer({
         >
           <div>
             <h2 className="font-amiri font-bold text-xl" style={{ color: 'var(--text-ink)' }}>
-              {activeTab === 'surahs' ? 'فهرس السور' : 'فهرس الأجزاء'}
+              {activeTab === 'surahs' ? 'فهرس السور' : 'فهرس الأحزاب'}
             </h2>
             <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {toArabicDigits(readPagesCount)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)} صفحة مقروءة
@@ -152,7 +152,7 @@ export function IndexDrawer({
           {(
             [
               { id: 'surahs', label: 'السور (١١٤)' },
-              { id: 'juz', label: 'الأجزاء (٣٠)' },
+              { id: 'hizb', label: 'الأحزاب (٦٠)' },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -269,19 +269,19 @@ export function IndexDrawer({
             </div>
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
-              {JUZ_META.map((j) => {
-                const startSurah = SURAHS_META.find((s) => s.number === j.startSurah);
-                const nextJuz = JUZ_META.find((x) => x.number === j.number + 1);
+              {HIZB_META.map((h) => {
+                const startSurah = SURAHS_META.find((s) => s.number === h.startSurah);
+                const nextHizb = HIZB_META.find((x) => x.number === h.number + 1);
                 const isActive =
-                  currentPage >= j.startPage &&
-                  (!nextJuz || currentPage < nextJuz.startPage);
+                  currentPage >= h.startPage &&
+                  (!nextHizb || currentPage < nextHizb.startPage);
 
                 return (
                   <button
-                    key={j.number}
+                    key={h.number}
                     type="button"
                     onClick={() => {
-                      onSelectPage(j.startPage);
+                      onSelectPage(h.startPage);
                       onClose();
                     }}
                     className="w-full py-3.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
@@ -302,11 +302,11 @@ export function IndexDrawer({
                             : 'var(--text-secondary)',
                         }}
                       >
-                        {toArabicDigits(j.number)}
+                        {toArabicDigits(h.number)}
                       </span>
                       <div className="min-w-0">
                         <div className="font-medium text-sm" style={{ color: 'var(--text-ink)' }}>
-                          {j.name}
+                          {h.name}
                         </div>
                         <div
                           className="text-[11px] mt-0.5 tabular-nums"
@@ -314,7 +314,7 @@ export function IndexDrawer({
                         >
                           سورة {startSurah?.name ?? ''}
                           <span className="mx-1.5" aria-hidden="true">·</span>
-                          الآية {toArabicDigits(j.startAyah)}
+                          الآية {toArabicDigits(h.startAyah)}
                         </div>
                       </div>
                     </div>
@@ -322,7 +322,7 @@ export function IndexDrawer({
                       className="text-xs tabular-nums shrink-0"
                       style={{ color: 'var(--text-muted)' }}
                     >
-                      ص {toArabicDigits(j.startPage)}
+                      ص {toArabicDigits(h.startPage)}
                     </span>
                   </button>
                 );

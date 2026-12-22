@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 interface SplashScreenProps {
+  ready?: boolean;
   onFinish: () => void;
 }
 
@@ -114,36 +115,45 @@ function MushafAppIcon() {
   );
 }
 
-export function SplashScreen({ onFinish }: SplashScreenProps) {
+export function SplashScreen({ ready = true, onFinish }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
+  const [minElapsed, setMinElapsed] = useState(false);
 
   useEffect(() => {
-    // Smooth automatic transition straight into the Mushaf (no tap required, fast on old phones)
-    const exitTimer = window.setTimeout(() => {
-      setExiting(true);
-    }, 1500);
+    const minTimer = window.setTimeout(() => setMinElapsed(true), 950);
+    // Safety cap so splash never hangs on slow/old devices
+    const maxTimer = window.setTimeout(() => setExiting(true), 1900);
+    return () => {
+      window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
+    };
+  }, []);
 
+  useEffect(() => {
+    if (minElapsed && ready) {
+      setExiting(true);
+    }
+  }, [minElapsed, ready]);
+
+  useEffect(() => {
+    if (!exiting) return;
     const finishTimer = window.setTimeout(() => {
       onFinish();
-    }, 1920);
-
-    return () => {
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(finishTimer);
-    };
-  }, [onFinish]);
+    }, 460);
+    return () => window.clearTimeout(finishTimer);
+  }, [exiting, onFinish]);
 
   return (
     <div
       role="presentation"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none transition-opacity duration-400 ease-out ${
-        exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      className={`app-shell fixed inset-0 z-[100] flex flex-col items-center justify-between overflow-hidden select-none transition-[opacity,transform] duration-[450ms] ease-out ${
+        exiting ? 'opacity-0 scale-[1.018] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       style={{
-        minHeight: '100dvh',
         backgroundColor: '#093b2c',
         backgroundImage:
           'radial-gradient(circle at 50% 42%, #115f46 0%, #093b2c 52%, #052219 100%)',
+        willChange: exiting ? 'opacity, transform' : 'auto',
       }}
     >
       {/* Delicate outer rounded hairline gold frame matching safe areas */}
@@ -277,7 +287,7 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
           className="text-xs sm:text-sm font-ui"
           style={{ color: 'rgba(246, 241, 230, 0.9)' }}
         >
-          من صنع
+          من تطوير
         </p>
         <p
           className="font-ui font-bold text-sm sm:text-base tracking-[0.28em] uppercase"
