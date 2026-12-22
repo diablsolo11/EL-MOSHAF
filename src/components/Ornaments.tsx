@@ -45,11 +45,12 @@ export const AyahMedallion = memo(function AyahMedallion({
         />
       </svg>
       <span
-        className="absolute inset-0 flex items-center justify-center font-amiri leading-none font-bold"
+        className="absolute inset-0 flex items-center justify-center font-ui leading-none font-semibold tabular-nums"
+        dir="ltr"
         style={{
-          fontSize: number >= 100 ? '0.43em' : number >= 10 ? '0.5em' : '0.56em',
+          fontSize: number >= 100 ? '0.39em' : number >= 10 ? '0.45em' : '0.5em',
           color: isPlaying ? 'var(--accent-primary)' : 'var(--text-ink)',
-          paddingTop: '0.06em',
+          paddingTop: '0.02em',
         }}
       >
         {toArabicDigits(number)}

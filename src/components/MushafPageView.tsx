@@ -437,6 +437,7 @@ export const MushafPageView = memo(function MushafPageView({
 
             <span
               className="w-16 text-left tabular-nums"
+              dir="ltr"
               style={{ color: 'var(--text-muted)' }}
               aria-hidden={!largeSlide || largeSlide.totalSlides <= 1}
             >

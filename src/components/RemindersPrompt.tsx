@@ -67,15 +67,15 @@ export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">سورة الكهف</span>
-            <span style={{ color: 'var(--text-muted)' }}>كل جمعة · ٠٩:٠٠</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>كل جمعة · 09:00</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">الورد اليومي</span>
-            <span style={{ color: 'var(--text-muted)' }}>يومياً · ٢٠:٠٠</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>يومياً · 20:00</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">قراءة بعد الفجر</span>
-            <span style={{ color: 'var(--text-muted)' }}>يومياً · ٠٥:٣٠</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>يومياً · 05:30</span>
           </div>
         </div>
 

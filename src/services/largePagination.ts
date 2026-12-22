@@ -145,11 +145,11 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
   let html = '';
   for (let gIdx = 0; gIdx < groups.length; gIdx += 1) {
     const g = groups[gIdx];
-    const mb = gIdx < groups.length - 1 ? '4px' : '0';
+    const mb = gIdx < groups.length - 1 ? '6px' : '0';
     html += `<div style="margin-bottom:${mb};">`;
     if (g.startsHere) {
       // Reserve exact vertical space matching SurahHeaderCartouche + optional Basmala
-      html += `<div style="height:56px;margin:4px 0;"></div>`;
+      html += `<div style="height:58px;margin:4px 0;"></div>`;
       if (g.surahNumber !== 1 && g.surahNumber !== 9) {
         html += `<div class="font-quran" style="text-align:center;margin:4px 0;font-size:${(
           fontPx * 0.88
@@ -160,7 +160,7 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
     for (const seg of g.segments) {
       html += `<span>${escapeHtml(seg.text)}${
         seg.showMedallion
-          ? `<span style="display:inline-block;width:1.22em;height:1em;vertical-align:middle;margin:0 0.14em;"></span> `
+          ? `<span style="display:inline-block;width:1.38em;height:1.38em;vertical-align:middle;margin:0 0.125em;"></span> `
           : ' '
       }</span>`;
     }
@@ -169,9 +169,126 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
   return html;
 }
 
+function fitsHeight(host: HTMLDivElement, tokens: FlatToken[], fontPx: number, targetH: number): boolean {
+  host.innerHTML = renderMeasurementHtml(tokens, fontPx);
+  return host.scrollHeight <= targetH;
+}
+
+function findMaxFitEnd(
+  host: HTMLDivElement,
+  tokens: FlatToken[],
+  start: number,
+  fontPx: number,
+  targetH: number,
+): number {
+  if (fitsHeight(host, tokens.slice(start), fontPx, targetH)) {
+    return tokens.length;
+  }
+  let low = 1;
+  let high = tokens.length - start;
+  let best = 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (fitsHeight(host, tokens.slice(start, start + mid), fontPx, targetH)) {
+      best = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return start + best;
+}
+
+/** Pick a complete ayah-end boundary near `idealEnd` inside `[minIdx, maxIdx]` when possible */
+function pickCleanBreak(
+  tokens: FlatToken[],
+  idealEnd: number,
+  minIdx: number,
+  maxIdx: number,
+): number {
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  for (let i = minIdx; i <= maxIdx; i += 1) {
+    const t = tokens[i - 1];
+    if (!t) continue;
+    // Prefer ending cleanly at the end of a complete ayah (medallion)
+    if (t.showMedallionAfter) {
+      const dist = Math.abs(i - idealEnd);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+  }
+  if (bestIdx !== -1) return bestIdx;
+  return Math.max(minIdx, Math.min(maxIdx, idealEnd));
+}
+
 /**
- * Split one Mushaf page's ayahs into crystal-clear large-print slides
- * guaranteed to fit inside (availW x availH) with zero vertical scroll & zero clipping.
+ * Rebalance slices across `targetCount` slides so we NEVER leave a lonely 1-word or 1-line
+ * trailing slide, while preferring complete ayah boundaries wherever possible.
+ */
+function buildBalancedSlices(
+  host: HTMLDivElement,
+  tokens: FlatToken[],
+  targetCount: number,
+  fontPx: number,
+  targetH: number,
+): FlatToken[][] | null {
+  const slices: FlatToken[][] = [];
+  let start = 0;
+
+  for (let s = 0; s < targetCount; s += 1) {
+    const remainingSlides = targetCount - s;
+    if (remainingSlides === 1) {
+      const tail = tokens.slice(start);
+      if (tail.length === 0 || !fitsHeight(host, tail, fontPx, targetH)) {
+        return null;
+      }
+      slices.push(tail);
+      return slices;
+    }
+
+    const maxFitEnd = findMaxFitEnd(host, tokens, start, fontPx, targetH);
+    const remainingTokens = tokens.length - start;
+    const idealLen = Math.round(remainingTokens / remainingSlides);
+    const idealEnd = start + idealLen;
+
+    // Require at least ~10 words on this slide and leave enough for remaining slides
+    const minEnd = Math.min(maxFitEnd, start + Math.max(8, Math.floor(idealLen * 0.55)));
+    const maxEnd = Math.min(maxFitEnd, tokens.length - (remainingSlides - 1) * 8);
+
+    if (maxEnd <= start) return null;
+
+    let cut = pickCleanBreak(
+      tokens,
+      Math.max(minEnd, Math.min(maxEnd, idealEnd)),
+      minEnd,
+      maxEnd,
+    );
+
+    // Avoid orphaned Surah header at the end of a slide
+    if (cut < tokens.length && tokens[cut - 1]?.startsSurah && cut - 1 > start) {
+      cut -= 1;
+    }
+
+    // Verify chosen cut fits strictly; if not, trim down
+    while (cut > start + 1 && !fitsHeight(host, tokens.slice(start, cut), fontPx, targetH)) {
+      cut -= 1;
+    }
+
+    if (cut <= start) return null;
+    slices.push(tokens.slice(start, cut));
+    start = cut;
+  }
+
+  return slices.length === targetCount ? slices : null;
+}
+
+/**
+ * Split one Mushaf page's ayahs into crystal-clear, balanced large-print slides
+ * guaranteed to fit inside (availW x availH) with zero vertical scroll, zero clipping,
+ * and zero lonely 1-word trailing slides.
  */
 export function paginateAyahsForLargeMode(
   page: number,
@@ -202,7 +319,7 @@ export function paginateAyahsForLargeMode(
 
   const host = getMeasureHost();
   if (!host) {
-    const fallback: LargeSlide[] = [
+    return [
       {
         page,
         slideIndex: 0,
@@ -212,7 +329,6 @@ export function paginateAyahsForLargeMode(
         groups: buildGroupsFromTokens(tokens),
       },
     ];
-    return fallback;
   }
 
   host.style.width = `${safeW}px`;
@@ -220,52 +336,31 @@ export function paginateAyahsForLargeMode(
   host.style.lineHeight = String(lineHeight);
 
   // Reserve a comfortable bottom safety buffer so diacritics never touch the border
-  const targetH = Math.max(120, safeH - 12);
+  const targetH = Math.max(120, safeH - 14);
 
-  const slices: FlatToken[][] = [];
+  // Pass 1: greedy fit to find minimum number of slides needed
+  let greedySlices: FlatToken[][] = [];
   let start = 0;
-
   while (start < tokens.length) {
-    const remaining = tokens.length - start;
-    // Fast check: does the entire rest of the page fit on this slide?
-    host.innerHTML = renderMeasurementHtml(tokens.slice(start), fontPx);
-    if (host.scrollHeight <= targetH) {
-      slices.push(tokens.slice(start));
-      break;
+    let sliceEnd = findMaxFitEnd(host, tokens, start, fontPx, targetH);
+    if (sliceEnd < tokens.length && tokens[sliceEnd - 1]?.startsSurah && sliceEnd - 1 > start) {
+      sliceEnd -= 1;
     }
-
-    // Binary search for max number of tokens fitting inside targetH
-    let low = 1;
-    let high = remaining;
-    let best = 1;
-    while (low <= high) {
-      const mid = (low + high) >> 1;
-      host.innerHTML = renderMeasurementHtml(tokens.slice(start, start + mid), fontPx);
-      if (host.scrollHeight <= targetH) {
-        best = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-
-    // Avoid orphaned Surah header at the very bottom of a slide with only 1–2 words
-    const sliceEnd = start + best;
-    if (sliceEnd < tokens.length) {
-      const lastToken = tokens[sliceEnd - 1];
-      if (lastToken && lastToken.startsSurah && best > 1) {
-        slices.push(tokens.slice(start, sliceEnd - 1));
-        start = sliceEnd - 1;
-        continue;
-      }
-    }
-
-    slices.push(tokens.slice(start, sliceEnd));
+    greedySlices.push(tokens.slice(start, sliceEnd));
     start = sliceEnd;
   }
 
-  const totalSlides = slices.length;
-  const result: LargeSlide[] = slices.map((sliceTokens, idx) => ({
+  // Pass 2: if split into 2+ slides, rebalance evenly & snap breaks to complete ayah ends
+  let finalSlices: FlatToken[][] = greedySlices;
+  if (greedySlices.length >= 2) {
+    const balanced = buildBalancedSlices(host, tokens, greedySlices.length, fontPx, targetH);
+    if (balanced) {
+      finalSlices = balanced;
+    }
+  }
+
+  const totalSlides = finalSlices.length;
+  const result: LargeSlide[] = finalSlices.map((sliceTokens, idx) => ({
     page,
     slideIndex: idx,
     totalSlides,

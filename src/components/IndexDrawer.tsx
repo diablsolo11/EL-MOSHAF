@@ -151,8 +151,8 @@ export function IndexDrawer({
         >
           {(
             [
-              { id: 'surahs', label: 'السور (١١٤)' },
-              { id: 'hizb', label: 'الأحزاب (٦٠)' },
+              { id: 'surahs', label: 'السور (114)' },
+              { id: 'hizb', label: 'الأحزاب (60)' },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;

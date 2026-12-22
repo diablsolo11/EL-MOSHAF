@@ -278,10 +278,8 @@ export function getHizbForPage(page: number): number {
   return active;
 }
 
-const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-
 export function toArabicDigits(num: number | string): string {
-  return String(num).replace(/\d/g, (d) => ARABIC_INDIC_DIGITS[Number(d)] ?? d);
+  return String(num);
 }
 
 export function getSurahMeta(surahNumber: number): SurahMeta | undefined {
