@@ -1,0 +1,87 @@
+export type ThemeMode = 'parchment' | 'sepia' | 'night';
+
+export type ReadingMode = 'page' | 'surah';
+
+export type RevelationType = 'Meccan' | 'Medinan';
+
+export interface SurahMeta {
+  number: number;
+  name: string;
+  englishName: string;
+  ayahCount: number;
+  revelationType: RevelationType;
+  startPage: number;
+  juz: number;
+}
+
+export interface JuzMeta {
+  number: number;
+  name: string;
+  startPage: number;
+  startSurah: number;
+  startAyah: number;
+}
+
+export interface Reciter {
+  id: string;
+  name: string;
+  style: string;
+  bitrate: number;
+}
+
+export interface QuranAyah {
+  /** Global ayah number across the entire Quran (1..6236) */
+  number: number;
+  text: string;
+  numberInSurah: number;
+  juz: number;
+  manzil: number;
+  page: number;
+  ruku: number;
+  hizbQuarter: number;
+  sajda: boolean | { id: number; recommended: boolean; obligatory: boolean };
+  surah?: {
+    number: number;
+    name: string;
+    englishName: string;
+    englishNameTranslation: string;
+    revelationType: RevelationType;
+    numberOfAyahs: number;
+  };
+}
+
+export interface SavedBookmark {
+  page: number;
+  surahNumber: number;
+  surahName: string;
+  updatedAt: number;
+}
+
+export interface BookmarkItem {
+  id: string;
+  surahNumber: number;
+  surahName: string;
+  ayahNumber: number;
+  numberInSurah: number;
+  page: number;
+  textSnippet: string;
+  note?: string;
+  createdAt: number;
+}
+
+export interface LastReadState {
+  page: number;
+  surahNumber: number;
+  surahName: string;
+  ayahNumber?: number;
+  numberInSurah?: number;
+  updatedAt: number;
+}
+
+export interface ReaderSettings {
+  theme: ThemeMode;
+  readingMode: ReadingMode;
+  fontSize: number; // px for Quran text
+  reciterId: string;
+  showInlineTranslation: boolean;
+}

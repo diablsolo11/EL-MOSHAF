@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#11694d" />
+      <stop offset="65%" stop-color="#094231" />
+      <stop offset="100%" stop-color="#062c21" />
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e5c882" />
+      <stop offset="50%" stop-color="#c9a45c" />
+      <stop offset="100%" stop-color="#a8813a" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="url(#gold)" stroke-opacity="0.32" stroke-width="3" />
+  <!-- Illuminated Arch -->
+  <path
+    d="M168 352 V246 C168 188 214 146 256 118 C298 146 344 188 344 246 V352"
+    fill="none"
+    stroke="url(#gold)"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Inner Arch highlight -->
+  <path
+    d="M188 348 V252 C188 206 223 172 256 148 C289 172 324 206 324 252 V348"
+    fill="none"
+    stroke="url(#gold)"
+    stroke-opacity="0.5"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+  <!-- Open Quran (Mushaf) -->
+  <path
+    d="M148 308 C186 298 222 308 256 328 C290 308 326 298 364 308 V364 C326 354 290 364 256 384 C222 364 186 354 148 364 Z"
+    fill="#073225"
+    stroke="url(#gold)"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+  <line x1="256" y1="328" x2="256" y2="384" stroke="url(#gold)" stroke-width="8" stroke-linecap="round" />
+  <!-- Subtle Star & Crescent above the Mushaf -->
+  <path
+    d="M270 218 A28 28 0 1 1 242 194 A21 21 0 1 0 270 218 Z"
+    fill="url(#gold)"
+  />
+  <path
+    d="M278 214 L281 223 L290 223 L283 229 L286 238 L278 232 L270 238 L273 229 L266 223 L275 223 Z"
+    fill="url(#gold)"
+  />
+</svg>

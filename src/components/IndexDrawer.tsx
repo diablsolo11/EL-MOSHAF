@@ -1,0 +1,333 @@
+import { useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import {
+  JUZ_META,
+  SURAHS_META,
+  TOTAL_MUSHAF_PAGES,
+  getRevelationLabel,
+  toArabicDigits,
+} from '../data/quranMeta';
+import type { SavedBookmark } from '../types/quran';
+
+export type IndexTab = 'surahs' | 'juz';
+
+interface IndexDrawerProps {
+  isOpen: boolean;
+  activeTab: IndexTab;
+  onTabChange: (tab: IndexTab) => void;
+  onClose: () => void;
+  currentPage: number;
+  currentSurahNumber: number;
+  savedBookmark: SavedBookmark | null;
+  readPagesCount: number;
+  onSelectPage: (page: number) => void;
+  onSelectSurah: (surahNumber: number) => void;
+}
+
+type RevelationFilter = 'all' | 'Meccan' | 'Medinan';
+
+export function IndexDrawer({
+  isOpen,
+  activeTab,
+  onTabChange,
+  onClose,
+  currentPage,
+  currentSurahNumber,
+  savedBookmark,
+  readPagesCount,
+  onSelectPage,
+  onSelectSurah,
+}: IndexDrawerProps) {
+  const [revFilter, setRevFilter] = useState<RevelationFilter>('all');
+
+  const filteredSurahs = useMemo(() => {
+    return SURAHS_META.filter((s) => {
+      if (revFilter !== 'all' && s.revelationType !== revFilter) return false;
+      return true;
+    });
+  }, [revFilter]);
+
+  const progressPct = Math.round((readPagesCount / TOTAL_MUSHAF_PAGES) * 100);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-start"
+      role="dialog"
+      aria-modal="true"
+      aria-label="فهرس المصحف"
+    >
+      {/* Scrim */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="absolute inset-0 bg-black/40 cursor-pointer transition-opacity"
+        aria-label="إغلاق الفهرس"
+      />
+
+      {/* Drawer Panel */}
+      <aside
+        className="relative z-10 w-full max-w-sm h-full flex flex-col border-l"
+        style={{
+          backgroundColor: 'var(--bg-page)',
+          borderColor: 'var(--border-hairline)',
+          boxShadow: 'var(--shadow-page)',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-5 py-4 border-b"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <div>
+            <h2 className="font-amiri font-bold text-xl" style={{ color: 'var(--text-ink)' }}>
+              {activeTab === 'surahs' ? 'فهرس السور' : 'فهرس الأجزاء'}
+            </h2>
+            <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {toArabicDigits(readPagesCount)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)} صفحة مقروءة
+              {' · '}
+              {toArabicDigits(progressPct)}٪
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)] transition-colors"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-label="إغلاق"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Khatmah hairline progress */}
+        <div className="h-[2px] w-full" style={{ backgroundColor: 'var(--bg-surface)' }}>
+          <div
+            className="h-full transition-all duration-300"
+            style={{
+              width: `${Math.min(100, progressPct)}%`,
+              backgroundColor: 'var(--accent-primary)',
+            }}
+          />
+        </div>
+
+        {/* Direct Jump to Saved Bookmark */}
+        {savedBookmark && (
+          <button
+            type="button"
+            onClick={() => {
+              onSelectPage(savedBookmark.page);
+              onClose();
+            }}
+            className="mx-5 mt-4 px-4 py-3 text-right rounded-sm border flex items-center justify-between gap-3 cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
+            style={{
+              backgroundColor: 'var(--accent-brass-soft)',
+              borderColor: 'var(--border-frame)',
+            }}
+          >
+            <div className="min-w-0">
+              <div className="text-[11px]" style={{ color: 'var(--accent-brass)' }}>
+                الانتقال إلى العلامة
+              </div>
+              <div className="font-amiri font-bold text-base truncate" style={{ color: 'var(--text-ink)' }}>
+                سورة {savedBookmark.surahName}
+              </div>
+            </div>
+            <span className="text-xs whitespace-nowrap shrink-0 tabular-nums font-medium" style={{ color: 'var(--accent-brass)' }}>
+              صفحة {toArabicDigits(savedBookmark.page)}
+            </span>
+          </button>
+        )}
+
+        {/* Segmented Tabs */}
+        <div
+          className="grid grid-cols-2 gap-1 p-1 mx-5 mt-4 rounded-sm"
+          style={{ backgroundColor: 'var(--bg-surface)' }}
+          role="tablist"
+        >
+          {(
+            [
+              { id: 'surahs', label: 'السور (١١٤)' },
+              { id: 'juz', label: 'الأجزاء (٣٠)' },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onTabChange(t.id)}
+                className="py-2 text-xs font-medium rounded-sm cursor-pointer transition-colors whitespace-nowrap"
+                style={{
+                  backgroundColor: active ? 'var(--bg-page)' : 'transparent',
+                  color: active ? 'var(--text-ink)' : 'var(--text-secondary)',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {activeTab === 'surahs' ? (
+            <div>
+              <div className="flex items-center gap-5 text-xs mb-3 pb-2 border-b" style={{ borderColor: 'var(--border-hairline)' }}>
+                {(
+                  [
+                    { id: 'all', label: 'الكل' },
+                    { id: 'Meccan', label: 'مكية' },
+                    { id: 'Medinan', label: 'مدنية' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setRevFilter(f.id)}
+                    className={`pb-1 cursor-pointer transition-colors border-b ${
+                      revFilter === f.id
+                        ? 'border-[var(--accent-primary)] font-semibold'
+                        : 'border-transparent'
+                    }`}
+                    style={{
+                      color:
+                        revFilter === f.id
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-muted)',
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+                {filteredSurahs.map((s) => {
+                  const isCurrent = s.number === currentSurahNumber;
+                  return (
+                    <button
+                      key={s.number}
+                      type="button"
+                      onClick={() => {
+                        onSelectSurah(s.number);
+                        onClose();
+                      }}
+                      className="w-full py-3 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: isCurrent ? 'var(--highlight-ayah)' : undefined,
+                      }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-8 h-8 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
+                          style={{
+                            borderColor: isCurrent
+                              ? 'var(--accent-primary)'
+                              : 'var(--border-hairline)',
+                            color: isCurrent
+                              ? 'var(--accent-primary)'
+                              : 'var(--text-secondary)',
+                          }}
+                        >
+                          {toArabicDigits(s.number)}
+                        </span>
+                        <div className="min-w-0">
+                          <div
+                            className="font-amiri font-bold text-lg leading-tight truncate"
+                            style={{ color: 'var(--text-ink)' }}
+                          >
+                            {s.name}
+                          </div>
+                          <div
+                            className="text-[11px] mt-0.5 tabular-nums"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {getRevelationLabel(s.revelationType)}
+                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            {toArabicDigits(s.ayahCount)} آية
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className="text-xs tabular-nums shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        ص {toArabicDigits(s.startPage)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+              {JUZ_META.map((j) => {
+                const startSurah = SURAHS_META.find((s) => s.number === j.startSurah);
+                const nextJuz = JUZ_META.find((x) => x.number === j.number + 1);
+                const isActive =
+                  currentPage >= j.startPage &&
+                  (!nextJuz || currentPage < nextJuz.startPage);
+
+                return (
+                  <button
+                    key={j.number}
+                    type="button"
+                    onClick={() => {
+                      onSelectPage(j.startPage);
+                      onClose();
+                    }}
+                    className="w-full py-3.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                    style={{
+                      borderColor: 'var(--border-hairline)',
+                      backgroundColor: isActive ? 'var(--highlight-ayah)' : undefined,
+                    }}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className="w-8 h-8 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
+                        style={{
+                          borderColor: isActive
+                            ? 'var(--accent-primary)'
+                            : 'var(--border-hairline)',
+                          color: isActive
+                            ? 'var(--accent-primary)'
+                            : 'var(--text-secondary)',
+                        }}
+                      >
+                        {toArabicDigits(j.number)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-medium text-sm" style={{ color: 'var(--text-ink)' }}>
+                          {j.name}
+                        </div>
+                        <div
+                          className="text-[11px] mt-0.5 tabular-nums"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          سورة {startSurah?.name ?? ''}
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          الآية {toArabicDigits(j.startAyah)}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className="text-xs tabular-nums shrink-0"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      ص {toArabicDigits(j.startPage)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

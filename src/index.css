@@ -1,0 +1,290 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="parchment"] {
+  --bg-canvas: #f5f1e8;
+  --bg-page: #fffdf8;
+  --bg-surface: #eee8dc;
+  --bg-elevated: #fcfaf5;
+  --text-ink: #1b1814;
+  --text-secondary: #5c5347;
+  --text-muted: #7c7264;
+  --border-hairline: #dfd7c7;
+  --border-frame: #c8b89a;
+  --accent-primary: #144534;
+  --accent-primary-hover: #0e3326;
+  --accent-on-primary: #f9f6f0;
+  --accent-brass: #96702f;
+  --accent-brass-soft: #f2ead8;
+  --highlight-ayah: rgba(20, 69, 52, 0.085);
+  --highlight-ayah-strong: rgba(150, 112, 47, 0.16);
+  --shadow-page: 0 18px 50px -24px rgba(43, 33, 24, 0.18), 0 2px 10px -2px rgba(43, 33, 24, 0.06);
+}
+
+[data-theme="sepia"] {
+  --bg-canvas: #e9dec8;
+  --bg-page: #f5ebd7;
+  --bg-surface: #dfd1b6;
+  --bg-elevated: #f1e6cf;
+  --text-ink: #291f15;
+  --text-secondary: #5b4938;
+  --text-muted: #78634e;
+  --border-hairline: #d1c0a0;
+  --border-frame: #b39b72;
+  --accent-primary: #1f4c3a;
+  --accent-primary-hover: #173a2c;
+  --accent-on-primary: #f8f2e4;
+  --accent-brass: #875e21;
+  --accent-brass-soft: #eadbc0;
+  --highlight-ayah: rgba(31, 76, 58, 0.1);
+  --highlight-ayah-strong: rgba(135, 94, 33, 0.18);
+  --shadow-page: 0 18px 46px -22px rgba(41, 31, 21, 0.24), 0 2px 8px -2px rgba(41, 31, 21, 0.08);
+}
+
+.dark,
+[data-theme="night"] {
+  --bg-canvas: #121314;
+  --bg-page: #191b1d;
+  --bg-surface: #222528;
+  --bg-elevated: #1e2023;
+  --text-ink: #ece6db;
+  --text-secondary: #b7afa2;
+  --text-muted: #8a8378;
+  --border-hairline: #2d3135;
+  --border-frame: #463f32;
+  --accent-primary: #4e9a7d;
+  --accent-primary-hover: #62b192;
+  --accent-on-primary: #0d1612;
+  --accent-brass: #c9a45c;
+  --accent-brass-soft: #26231d;
+  --highlight-ayah: rgba(78, 154, 125, 0.16);
+  --highlight-ayah-strong: rgba(201, 164, 92, 0.2);
+  --shadow-page: 0 24px 60px -24px rgba(0, 0, 0, 0.65), 0 2px 12px -2px rgba(0, 0, 0, 0.35);
+}
+
+@layer base {
+  html {
+    font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-ink);
+    min-height: 100vh;
+    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.font-quran {
+  font-family: "Amiri Quran", "Amiri", "Traditional Arabic", serif;
+  font-feature-settings: "liga" 1, "kern" 1, "mark" 1, "mkmk" 1;
+}
+
+.font-amiri {
+  font-family: "Amiri", "Amiri Quran", serif;
+}
+
+.font-ui {
+  font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+}
+
+.mushaf-sheet {
+  background-color: var(--bg-page);
+  box-shadow: var(--shadow-page);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(150, 112, 47, 0.035), transparent 60%),
+    radial-gradient(circle at 50% 100%, rgba(20, 69, 52, 0.025), transparent 55%);
+}
+
+.mushaf-text-flow {
+  text-align: justify;
+  text-align-last: center;
+  word-spacing: 0.04em;
+}
+
+.mushaf-ayah-inline {
+  border-radius: 6px;
+  padding: 0.08em 0.14em;
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+}
+
+.mushaf-ayah-inline:hover {
+  background-color: var(--highlight-ayah);
+}
+
+.mushaf-ayah-inline[data-active="true"] {
+  background-color: var(--highlight-ayah-strong);
+}
+
+.mushaf-ayah-inline[data-playing="true"] {
+  background-color: var(--highlight-ayah);
+  box-shadow: inset 0 -1.5px 0 var(--accent-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle custom scrollbar matching archival theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-frame);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-muted);
+}
+
+/* Splash Screen Choreography (compositor-only: transform & opacity) */
+@keyframes splash-orbit-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-orbit-ccw {
+  from {
+    transform: rotate(45deg);
+  }
+  to {
+    transform: rotate(-315deg);
+  }
+}
+
+@keyframes splash-icon-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes splash-icon-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.028);
+    opacity: 1;
+  }
+}
+
+@keyframes splash-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes splash-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splash-line-draw {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes splash-mote {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: translateY(0) scale(0.9);
+  }
+  50% {
+    opacity: 0.65;
+    transform: translateY(-10px) scale(1.15);
+  }
+}
+
+.splash-orbit-cw {
+  animation: splash-orbit-cw 36s linear infinite;
+}
+
+.splash-orbit-ccw {
+  animation: splash-orbit-ccw 44s linear infinite;
+}
+
+.splash-icon-wrap {
+  animation:
+    splash-icon-enter 850ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both,
+    splash-icon-breathe 4.4s ease-in-out 1050ms infinite;
+}
+
+.splash-glow {
+  animation: splash-glow-pulse 3.8s ease-in-out infinite;
+}
+
+.splash-title {
+  animation: splash-rise 780ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.splash-divider {
+  animation: splash-line-draw 720ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+}
+
+.splash-credit {
+  animation: splash-rise 800ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both;
+}
+
+.splash-frame {
+  animation: splash-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.splash-mote {
+  animation: splash-mote 5s ease-in-out infinite;
+}
