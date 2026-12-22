@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, X } from 'lucide-react';
+import { Bell, Check, MapPin, RotateCcw, X } from 'lucide-react';
+import {
+  calculateAfterFajrReminder,
+  formatClock,
+  requestGpsPrayerLocation,
+  resolvePrayerLocation,
+  type PrayerLocation,
+} from '../services/fajrTime';
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -69,13 +76,19 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [perm, setPerm] = useState<PermissionState>('default');
   const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [prayerLoc, setPrayerLoc] = useState<PrayerLocation>(() => resolvePrayerLocation());
+  const [locLoading, setLocLoading] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     getNotificationPermission().then(setPerm);
+    setPrayerLoc(resolvePrayerLocation());
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const fajrInfo = calculateAfterFajrReminder(new Date(), 15, prayerLoc);
+  const isAutoFajr = reminders.afterFajr.autoFajr !== false;
 
   const handleRequestPermission = async () => {
     const next = await requestNotificationPermission();
@@ -115,8 +128,53 @@ export function SettingsModal({
     if (!parsed) return;
     onUpdateReminders({
       ...reminders,
-      [key]: { ...reminders[key], hour: parsed.hour, minute: parsed.minute },
+      [key]: {
+        ...reminders[key],
+        hour: parsed.hour,
+        minute: parsed.minute,
+        ...(key === 'afterFajr' ? { autoFajr: false } : {}),
+      },
     });
+  };
+
+  const handleResetAutoFajr = () => {
+    const info = calculateAfterFajrReminder(new Date(), 15, prayerLoc);
+    onUpdateReminders({
+      ...reminders,
+      afterFajr: {
+        ...reminders.afterFajr,
+        hour: info.hour,
+        minute: info.minute,
+        autoFajr: true,
+      },
+    });
+    setTestNotice(`تم ضبط التذكير تلقائياً بعد الفجر (${formatClock(info.fajrHour, info.fajrMinute)})`);
+    window.setTimeout(() => setTestNotice(null), 2800);
+  };
+
+  const handleRefreshLocation = async () => {
+    setLocLoading(true);
+    const updated = await requestGpsPrayerLocation();
+    setLocLoading(false);
+    if (updated) {
+      setPrayerLoc(updated);
+      const info = calculateAfterFajrReminder(new Date(), 15, updated);
+      if (reminders.afterFajr.autoFajr !== false) {
+        onUpdateReminders({
+          ...reminders,
+          afterFajr: {
+            ...reminders.afterFajr,
+            hour: info.hour,
+            minute: info.minute,
+            autoFajr: true,
+          },
+        });
+      }
+      setTestNotice(`تم تحديث توقيت الفجر (${formatClock(info.fajrHour, info.fajrMinute)})`);
+    } else {
+      setTestNotice(`يتم الحساب تلقائياً حسب المنطقة (${prayerLoc.label})`);
+    }
+    window.setTimeout(() => setTestNotice(null), 2800);
   };
 
   return (
@@ -300,60 +358,95 @@ export function SettingsModal({
                 {
                   key: 'afterFajr',
                   title: 'قراءة بعد الفجر',
-                  desc: 'يومياً',
+                  desc: isAutoFajr
+                    ? `تلقائي (${prayerLoc.label}) · الفجر ${formatClock(fajrInfo.fajrHour, fajrInfo.fajrMinute)}`
+                    : 'وقت مخصّص يدوياً',
                 },
               ] as const
             ).map((item) => {
               const cfg = reminders[item.key];
+              const isFajrRow = item.key === 'afterFajr';
+              const displayedHour = isFajrRow && isAutoFajr ? fajrInfo.hour : cfg.hour;
+              const displayedMinute = isFajrRow && isAutoFajr ? fajrInfo.minute : cfg.minute;
+
               return (
                 <div
                   key={item.key}
-                  className="py-3 flex items-center justify-between gap-3"
+                  className="py-3 space-y-2"
                   style={{ borderColor: 'var(--border-hairline)' }}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium" style={{ color: 'var(--text-ink)' }}>
-                      {item.title}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium" style={{ color: 'var(--text-ink)' }}>
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        {item.desc}
+                      </div>
                     </div>
-                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      {item.desc}
-                    </div>
+
+                    <input
+                      type="time"
+                      value={formatTimeValue(displayedHour, displayedMinute)}
+                      onChange={(e) => handleChangeTime(item.key, e.target.value)}
+                      className="px-2 py-1 text-xs tabular-nums rounded-sm border focus:outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-ink)',
+                      }}
+                      aria-label={`وقت ${item.title}`}
+                    />
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={cfg.enabled}
+                      onClick={() => handleToggleReminder(item.key)}
+                      className="w-11 h-6 rounded-full relative cursor-pointer transition-colors shrink-0"
+                      style={{
+                        backgroundColor: cfg.enabled
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-frame)',
+                      }}
+                      aria-label={`تفعيل ${item.title}`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full bg-white absolute top-1 transition-transform"
+                        style={{
+                          right: '4px',
+                          transform: cfg.enabled ? 'translateX(-20px)' : 'translateX(0)',
+                        }}
+                      />
+                    </button>
                   </div>
 
-                  <input
-                    type="time"
-                    value={formatTimeValue(cfg.hour, cfg.minute)}
-                    onChange={(e) => handleChangeTime(item.key, e.target.value)}
-                    className="px-2 py-1 text-xs tabular-nums rounded-sm border focus:outline-none focus:border-[var(--accent-primary)]"
-                    style={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-ink)',
-                    }}
-                    aria-label={`وقت ${item.title}`}
-                  />
+                  {isFajrRow && (
+                    <div className="flex items-center gap-3 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={handleRefreshLocation}
+                        disabled={locLoading}
+                        className="inline-flex items-center gap-1 cursor-pointer hover:underline disabled:opacity-50"
+                        style={{ color: 'var(--accent-primary)' }}
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>{locLoading ? 'جارٍ تحديد الموقع...' : 'تحديث الموقع للفجر'}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={cfg.enabled}
-                    onClick={() => handleToggleReminder(item.key)}
-                    className="w-11 h-6 rounded-full relative cursor-pointer transition-colors shrink-0"
-                    style={{
-                      backgroundColor: cfg.enabled
-                        ? 'var(--accent-primary)'
-                        : 'var(--border-frame)',
-                    }}
-                    aria-label={`تفعيل ${item.title}`}
-                  >
-                    <span
-                      className="w-4 h-4 rounded-full bg-white absolute top-1 transition-transform"
-                      style={{
-                        right: '4px',
-                        transform: cfg.enabled ? 'translateX(-20px)' : 'translateX(0)',
-                      }}
-                    />
-                  </button>
+                      {!isAutoFajr && (
+                        <button
+                          type="button"
+                          onClick={handleResetAutoFajr}
+                          className="inline-flex items-center gap-1 cursor-pointer hover:underline"
+                          style={{ color: 'var(--accent-brass)' }}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>إعادة للضبط التلقائي</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

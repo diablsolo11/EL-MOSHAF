@@ -3,10 +3,11 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   BookOpen,
+  BookText,
   Layers,
   SlidersHorizontal,
 } from 'lucide-react';
-import { TOTAL_MUSHAF_PAGES, toArabicDigits } from '../data/quranMeta';
+import { KHATM_DUA_PAGE, TOTAL_MUSHAF_PAGES, toArabicDigits } from '../data/quranMeta';
 import type { SavedBookmark } from '../types/quran';
 
 interface BottomHudProps {
@@ -18,6 +19,7 @@ interface BottomHudProps {
   toastMessage: string | null;
   onOpenSurahs: () => void;
   onOpenHizb: () => void;
+  onOpenTafsir: () => void;
   onSaveBookmark: () => void;
   onGoToBookmark: () => void;
   onOpenSettings: () => void;
@@ -32,11 +34,13 @@ export function BottomHud({
   toastMessage,
   onOpenSurahs,
   onOpenHizb,
+  onOpenTafsir,
   onSaveBookmark,
   onGoToBookmark,
   onOpenSettings,
 }: BottomHudProps) {
   const isCurrentBookmarked = savedBookmark?.page === currentPage;
+  const isKhatmDua = currentPage === KHATM_DUA_PAGE;
 
   return (
     <>
@@ -62,15 +66,21 @@ export function BottomHud({
               className="font-amiri font-bold text-lg truncate"
               style={{ color: 'var(--text-ink)' }}
             >
-              سورة {currentSurahName}
+              {isKhatmDua ? 'دعاء ختم القرآن' : `سورة ${currentSurahName}`}
             </span>
             <span
               className="text-xs tabular-nums whitespace-nowrap shrink-0"
               style={{ color: 'var(--text-secondary)' }}
             >
-              الحزب {toArabicDigits(currentHizb)}
-              <span className="mx-1.5" aria-hidden="true">·</span>
-              صفحة {toArabicDigits(currentPage)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)}
+              {isKhatmDua ? (
+                'خاتمة المصحف'
+              ) : (
+                <>
+                  الحزب {toArabicDigits(currentHizb)}
+                  <span className="mx-1.5" aria-hidden="true">·</span>
+                  صفحة {toArabicDigits(currentPage)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)}
+                </>
+              )}
             </span>
           </div>
         </div>
@@ -118,34 +128,50 @@ export function BottomHud({
           }}
         >
           <div className="max-w-[700px] mx-auto">
-            {/* 5 Clean Icon Controls */}
-            <div className="flex items-stretch justify-between gap-1">
+            {/* 6 Clean Icon Controls */}
+            <div className="flex items-stretch justify-between gap-0.5 sm:gap-1">
               <button
                 type="button"
                 onClick={onOpenSurahs}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="السور"
               >
                 <BookOpen className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">السور</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">السور</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenHizb}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="الأحزاب"
               >
                 <Layers className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">الأحزاب</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">الأحزاب</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenTafsir}
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                style={{
+                  color: isKhatmDua ? 'var(--text-muted)' : 'var(--text-ink)',
+                }}
+                aria-label="التفسير"
+              >
+                <BookText
+                  className="w-5 h-5"
+                  style={{ color: isKhatmDua ? 'var(--text-muted)' : 'var(--accent-primary)' }}
+                />
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">التفسير</span>
               </button>
 
               <button
                 type="button"
                 onClick={onSaveBookmark}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{
                   color: isCurrentBookmarked ? 'var(--accent-brass)' : 'var(--text-ink)',
                 }}
@@ -156,14 +182,14 @@ export function BottomHud({
                 ) : (
                   <BookmarkPlus className="w-5 h-5" style={{ color: 'var(--accent-brass)' }} />
                 )}
-                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">حفظ العلامة</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">حفظ</span>
               </button>
 
               <button
                 type="button"
                 onClick={onGoToBookmark}
                 disabled={!savedBookmark}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40 disabled:cursor-not-allowed min-h-[52px]"
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-40 disabled:cursor-not-allowed min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="انتقال إلى العلامة"
               >
@@ -172,20 +198,24 @@ export function BottomHud({
                   style={{ color: savedBookmark ? 'var(--accent-brass)' : 'var(--text-muted)' }}
                   fill={savedBookmark ? 'currentColor' : 'none'}
                 />
-                <span className="text-[11px] font-medium whitespace-nowrap">
-                  {savedBookmark ? `إلى ص ${toArabicDigits(savedBookmark.page)}` : 'إلى العلامة'}
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap tabular-nums">
+                  {savedBookmark
+                    ? savedBookmark.page === KHATM_DUA_PAGE
+                      ? 'الدعاء'
+                      : `ص ${toArabicDigits(savedBookmark.page)}`
+                    : 'العلامة'}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
+                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
                 style={{ color: 'var(--text-ink)' }}
                 aria-label="الإعدادات"
               >
                 <SlidersHorizontal className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
-                <span className="text-[11px] font-medium whitespace-nowrap">الإعدادات</span>
+                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">الإعدادات</span>
               </button>
             </div>
           </div>

@@ -5,6 +5,7 @@ import type {
   RemindersConfig,
   SavedBookmark,
 } from '../types/quran';
+import { calculateAfterFajrReminder } from './fajrTime';
 
 const KEYS = {
   settings: 'mushaf_settings_v1',
@@ -26,10 +27,17 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   showInlineTranslation: false,
 };
 
+const initialFajr = calculateAfterFajrReminder();
+
 export const DEFAULT_REMINDERS: RemindersConfig = {
   kahfFriday: { enabled: false, hour: 9, minute: 0 },
   dailyWird: { enabled: false, hour: 20, minute: 0 },
-  afterFajr: { enabled: false, hour: 5, minute: 30 },
+  afterFajr: {
+    enabled: false,
+    hour: initialFajr.hour,
+    minute: initialFajr.minute,
+    autoFajr: true,
+  },
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -96,10 +104,23 @@ export function saveReadPages(pages: number[]): void {
 
 export function loadReminders(): RemindersConfig {
   const saved = safeRead<Partial<RemindersConfig>>(KEYS.reminders, {});
+  const auto = saved.afterFajr?.autoFajr !== false;
+  const fajrToday = calculateAfterFajrReminder();
   return {
     kahfFriday: { ...DEFAULT_REMINDERS.kahfFriday, ...(saved.kahfFriday ?? {}) },
     dailyWird: { ...DEFAULT_REMINDERS.dailyWird, ...(saved.dailyWird ?? {}) },
-    afterFajr: { ...DEFAULT_REMINDERS.afterFajr, ...(saved.afterFajr ?? {}) },
+    afterFajr: auto
+      ? {
+          enabled: saved.afterFajr?.enabled ?? false,
+          hour: fajrToday.hour,
+          minute: fajrToday.minute,
+          autoFajr: true,
+        }
+      : {
+          ...DEFAULT_REMINDERS.afterFajr,
+          ...(saved.afterFajr ?? {}),
+          autoFajr: false,
+        },
   };
 }
 

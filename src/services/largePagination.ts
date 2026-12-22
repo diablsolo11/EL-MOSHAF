@@ -148,9 +148,9 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
     const mb = gIdx < groups.length - 1 ? '6px' : '0';
     html += `<div style="margin-bottom:${mb};">`;
     if (g.startsHere) {
-      // Reserve exact vertical space matching SurahHeaderCartouche + optional Basmala
-      html += `<div style="height:58px;margin:4px 0;"></div>`;
-      if (g.surahNumber !== 1 && g.surahNumber !== 9) {
+      // Reserve exact vertical space matching illuminated SurahHeaderCartouche + optional Basmala
+      html += `<div style="height:64px;margin:4px 0;"></div>`;
+      if (g.surahNumber !== 9) {
         html += `<div class="font-quran" style="text-align:center;margin:4px 0;font-size:${(
           fontPx * 0.88
         ).toFixed(1)}px;line-height:1.55;">${BASMALA_TEXT}</div>`;
@@ -160,7 +160,7 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
     for (const seg of g.segments) {
       html += `<span>${escapeHtml(seg.text)}${
         seg.showMedallion
-          ? `<span style="display:inline-block;width:1.38em;height:1.38em;vertical-align:middle;margin:0 0.125em;"></span> `
+          ? `<span style="display:inline-block;width:1.44em;height:1.44em;vertical-align:middle;margin:0 0.125em;"></span> `
           : ' '
       }</span>`;
     }

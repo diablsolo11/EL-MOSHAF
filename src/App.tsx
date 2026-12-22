@@ -4,7 +4,14 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TOTAL_MUSHAF_PAGES, getHizbForPage, getSurahMeta, toArabicDigits } from './data/quranMeta';
+import {
+  KHATM_DUA_PAGE,
+  MAX_READER_PAGE,
+  TOTAL_MUSHAF_PAGES,
+  getHizbForPage,
+  getSurahMeta,
+  toArabicDigits,
+} from './data/quranMeta';
 import { fetchMushafPage } from './services/quranApi';
 import {
   checkWebReminders,
@@ -39,6 +46,7 @@ import { BottomHud } from './components/BottomHud';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
 import { RemindersPrompt } from './components/RemindersPrompt';
+import { TafsirModal } from './components/TafsirModal';
 
 /** Keep at most ±6 pages around the current page in RAM so mobile devices stay fast & cool */
 function trimPageCache(
@@ -87,6 +95,7 @@ export default function App() {
   const [indexOpen, setIndexOpen] = useState(false);
   const [indexTab, setIndexTab] = useState<IndexTab>('surahs');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tafsirOpen, setTafsirOpen] = useState(false);
   const [showRemindersPrompt, setShowRemindersPrompt] = useState(
     () => !loadRemindersPromptSeen(),
   );
@@ -166,6 +175,18 @@ export default function App() {
   const preferredSurahRef = useRef<number | null>(loadLastRead()?.surahNumber ?? null);
 
   useEffect(() => {
+    if (currentPage === KHATM_DUA_PAGE) {
+      const nextPos: LastReadState = {
+        page: KHATM_DUA_PAGE,
+        subPage: currentSubPage,
+        surahNumber: 114,
+        surahName: 'دعاء ختم القرآن',
+        updatedAt: Date.now(),
+      };
+      currentPosRef.current = nextPos;
+      saveLastRead(nextPos);
+      return;
+    }
     const pageAyahs = pagesData[currentPage];
     const preferred = preferredSurahRef.current;
     const matchedPreferred =
@@ -273,6 +294,13 @@ export default function App() {
 
   // Load current page & prefetch adjacent pages for instant slide transitions
   useEffect(() => {
+    if (currentPage === KHATM_DUA_PAGE) {
+      setLoading(false);
+      setError(null);
+      ensurePageLoaded(TOTAL_MUSHAF_PAGES).catch(() => {});
+      return;
+    }
+
     const controller = new AbortController();
     const alreadyHave = Boolean(pagesData[currentPage]?.length);
     if (!alreadyHave) {
@@ -331,7 +359,7 @@ export default function App() {
 
   // Quietly mark page as read after spending 2 seconds on it
   useEffect(() => {
-    if (loading || error) return;
+    if (loading || error || currentPage === KHATM_DUA_PAGE) return;
     const timer = window.setTimeout(() => {
       setReadPages((prev) => (prev.includes(currentPage) ? prev : [...prev, currentPage]));
     }, 2000);
@@ -341,6 +369,18 @@ export default function App() {
   const currentPageAyahs = pagesData[currentPage] ?? [];
 
   const handleSaveBookmark = useCallback(() => {
+    if (currentPage === KHATM_DUA_PAGE) {
+      setSavedBookmark({
+        page: KHATM_DUA_PAGE,
+        subPage: currentSubPage,
+        surahNumber: 114,
+        surahName: 'دعاء ختم القرآن',
+        updatedAt: Date.now(),
+      });
+      showToast('تم حفظ العلامة عند دعاء ختم القرآن');
+      return;
+    }
+
     const matched =
       currentPageAyahs.find((a) => a.surah?.number === currentSurahNumber) ??
       currentPageAyahs[0];
@@ -368,18 +408,22 @@ export default function App() {
     setCurrentSubPage(settings.fontScale === 'large' ? savedBookmark.subPage ?? 0 : 0);
     setCurrentSurahNumber(savedBookmark.surahNumber);
     setHudVisible(false);
-    showToast(`انتقلت إلى العلامة · صفحة ${toArabicDigits(savedBookmark.page)}`);
+    showToast(
+      savedBookmark.page === KHATM_DUA_PAGE
+        ? 'انتقلت إلى العلامة · دعاء ختم القرآن'
+        : `انتقلت إلى العلامة · صفحة ${toArabicDigits(savedBookmark.page)}`,
+    );
   }, [savedBookmark, settings.fontScale, showToast]);
 
   const goToPage = useCallback((page: number) => {
-    const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
+    const safe = Math.max(1, Math.min(MAX_READER_PAGE, Math.floor(page)));
     preferredSurahRef.current = null;
     setCurrentPage(safe);
     setCurrentSubPage(0);
   }, []);
 
   const handleSlideChange = useCallback((page: number, subPage: number) => {
-    const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Math.floor(page)));
+    const safe = Math.max(1, Math.min(MAX_READER_PAGE, Math.floor(page)));
     if (safe !== currentPage) {
       preferredSurahRef.current = null;
     }
@@ -436,15 +480,16 @@ export default function App() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.key === 'Escape') {
+        setTafsirOpen(false);
         setSettingsOpen(false);
         setIndexOpen(false);
         setHudVisible(false);
         return;
       }
 
-      if (settingsOpen || indexOpen) return;
+      if (settingsOpen || indexOpen || tafsirOpen) return;
 
-      if (e.key === 'ArrowLeft' && currentPage < TOTAL_MUSHAF_PAGES) {
+      if (e.key === 'ArrowLeft' && currentPage < MAX_READER_PAGE) {
         goToPage(currentPage + 1);
       } else if (e.key === 'ArrowRight' && currentPage > 1) {
         goToPage(currentPage - 1);
@@ -453,7 +498,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, settingsOpen, indexOpen, goToPage]);
+  }, [currentPage, settingsOpen, indexOpen, tafsirOpen, goToPage]);
 
   const currentSurahMeta = getSurahMeta(currentSurahNumber);
   const activeSurahAyah =
@@ -481,7 +526,11 @@ export default function App() {
     >
       {showSplash && (
         <SplashScreen
-          ready={!loading || Boolean(pagesData[currentPage]?.length)}
+          ready={
+            currentPage === KHATM_DUA_PAGE ||
+            !loading ||
+            Boolean(pagesData[currentPage]?.length)
+          }
           onFinish={handleSplashFinish}
         />
       )}
@@ -520,6 +569,14 @@ export default function App() {
           setIndexOpen(true);
           setHudVisible(false);
         }}
+        onOpenTafsir={() => {
+          if (currentPage === KHATM_DUA_PAGE) {
+            showToast('هذه صفحة دعاء ختم القرآن');
+            return;
+          }
+          setTafsirOpen(true);
+          setHudVisible(false);
+        }}
         onSaveBookmark={handleSaveBookmark}
         onGoToBookmark={handleGoToBookmark}
         onOpenSettings={() => {
@@ -543,6 +600,15 @@ export default function App() {
           setHudVisible(false);
         }}
         onSelectSurah={goToSurah}
+      />
+
+      <TafsirModal
+        isOpen={tafsirOpen}
+        page={currentPage}
+        activeSurahNumber={currentSurahNumber}
+        ayahs={currentPageAyahs}
+        fontScale={settings.fontScale}
+        onClose={() => setTafsirOpen(false)}
       />
 
       <SettingsModal

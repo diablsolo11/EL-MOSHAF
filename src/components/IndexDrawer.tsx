@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   HIZB_META,
+  KHATM_DUA_PAGE,
   SURAHS_META,
   TOTAL_MUSHAF_PAGES,
   getRevelationLabel,
@@ -88,7 +89,7 @@ export function IndexDrawer({
               {activeTab === 'surahs' ? 'فهرس السور' : 'فهرس الأحزاب'}
             </h2>
             <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-              {toArabicDigits(readPagesCount)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)} صفحة مقروءة
+              ورش عن نافع · {toArabicDigits(readPagesCount)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)}
               {' · '}
               {toArabicDigits(progressPct)}٪
             </p>
@@ -134,11 +135,15 @@ export function IndexDrawer({
                 الانتقال إلى العلامة
               </div>
               <div className="font-amiri font-bold text-base truncate" style={{ color: 'var(--text-ink)' }}>
-                سورة {savedBookmark.surahName}
+                {savedBookmark.page === KHATM_DUA_PAGE
+                  ? savedBookmark.surahName
+                  : `سورة ${savedBookmark.surahName}`}
               </div>
             </div>
             <span className="text-xs whitespace-nowrap shrink-0 tabular-nums font-medium" style={{ color: 'var(--accent-brass)' }}>
-              صفحة {toArabicDigits(savedBookmark.page)}
+              {savedBookmark.page === KHATM_DUA_PAGE
+                ? 'دعاء الختم'
+                : `صفحة ${toArabicDigits(savedBookmark.page)}`}
             </span>
           </button>
         )}
@@ -329,6 +334,37 @@ export function IndexDrawer({
               })}
             </div>
           )}
+        </div>
+
+        {/* Direct Jump to Dua Khatm Al-Quran */}
+        <div
+          className="px-5 pt-3 border-t shrink-0"
+          style={{
+            paddingBottom: 'calc(var(--safe-bottom) + 0.5rem)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onSelectPage(KHATM_DUA_PAGE);
+              onClose();
+            }}
+            className="w-full py-2.5 px-4 rounded-sm border text-center font-amiri font-bold text-base cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
+            style={{
+              backgroundColor:
+                currentPage === KHATM_DUA_PAGE
+                  ? 'var(--accent-brass-soft)'
+                  : 'var(--bg-elevated)',
+              borderColor:
+                currentPage === KHATM_DUA_PAGE
+                  ? 'var(--accent-brass)'
+                  : 'var(--border-frame)',
+              color: 'var(--text-ink)',
+            }}
+          >
+            دعاء ختم القرآن الكريم
+          </button>
         </div>
       </aside>
     </div>

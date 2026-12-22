@@ -226,6 +226,84 @@ export async function fetchSurah(surahNumber: number, signal?: AbortSignal) {
   return payload;
 }
 
+const surahTafsirCache = new Map<number, Record<string, string>>();
+const surahTafsirPromises = new Map<number, Promise<Record<string, string>>>();
+
+/**
+ * Load 100% offline Tafsir Muyassar aligned strictly to Warsh 'an Nafi' ayah numbering
+ * for a given Surah (1..114). Cached in memory so subsequent taps are instant (0ms).
+ */
+export async function fetchSurahTafsir(
+  surahNumber: number,
+  signal?: AbortSignal,
+): Promise<Record<string, string>> {
+  const safeNum = Math.max(1, Math.min(114, Math.floor(surahNumber)));
+  if (surahTafsirCache.has(safeNum)) {
+    return surahTafsirCache.get(safeNum)!;
+  }
+  const existing = surahTafsirPromises.get(safeNum);
+  if (existing) return existing;
+
+  const promise = fetch(`/data/tafsir/${safeNum}.json`, { signal })
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<Record<string, string>>;
+    })
+    .then((data) => {
+      surahTafsirCache.set(safeNum, data);
+      surahTafsirPromises.delete(safeNum);
+      return data;
+    })
+    .catch((err) => {
+      surahTafsirPromises.delete(safeNum);
+      throw err;
+    });
+
+  surahTafsirPromises.set(safeNum, promise);
+  return promise;
+}
+
+/**
+ * Fetch offline Tafsir Muyassar mapped by global Warsh ayah number (`ayah.number`)
+ * for all ayahs visible on the user's current page.
+ */
+export async function fetchPageTafsirForAyahs(
+  page: number,
+  ayahs: QuranAyah[],
+  signal?: AbortSignal,
+): Promise<Record<number, string>> {
+  if (pageTafsirCache.has(page)) {
+    return pageTafsirCache.get(page)!;
+  }
+  const surahNums = Array.from(
+    new Set(ayahs.map((a) => a.surah?.number ?? 1)),
+  );
+  const loadedEntries = await Promise.all(
+    surahNums.map(async (sNum) => {
+      try {
+        const data = await fetchSurahTafsir(sNum, signal);
+        return [sNum, data] as const;
+      } catch {
+        return [sNum, {} as Record<string, string>] as const;
+      }
+    }),
+  );
+  const bySurah = new Map<number, Record<string, string>>(loadedEntries);
+  const result: Record<number, string> = {};
+  for (const ayah of ayahs) {
+    const sNum = ayah.surah?.number ?? 1;
+    const text = bySurah.get(sNum)?.[String(ayah.numberInSurah)] ?? '';
+    if (text) {
+      result[ayah.number] = text;
+      tafsirCache.set(ayah.number, text);
+    }
+  }
+  if (Object.keys(result).length > 0) {
+    pageTafsirCache.set(page, result);
+  }
+  return result;
+}
+
 export async function fetchAyahTafsir(
   globalAyahNumber: number,
   signal?: AbortSignal,
@@ -233,7 +311,6 @@ export async function fetchAyahTafsir(
   if (tafsirCache.has(globalAyahNumber)) {
     return tafsirCache.get(globalAyahNumber)!;
   }
-
   const res = await fetch(`${API_BASE}/ayah/${globalAyahNumber}/ar.muyassar`, { signal });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -244,26 +321,4 @@ export async function fetchAyahTafsir(
     tafsirCache.set(globalAyahNumber, text);
   }
   return text;
-}
-
-export async function fetchPageTafsirMap(
-  page: number,
-  signal?: AbortSignal,
-): Promise<Record<number, string>> {
-  if (pageTafsirCache.has(page)) {
-    return pageTafsirCache.get(page)!;
-  }
-  const res = await fetch(`${API_BASE}/page/${page}/ar.muyassar`, { signal });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
-  const json = await res.json();
-  const ayahs = (json?.data?.ayahs ?? []) as Array<{ number: number; text: string }>;
-  const map: Record<number, string> = {};
-  for (const a of ayahs) {
-    map[a.number] = a.text;
-    tafsirCache.set(a.number, a.text);
-  }
-  pageTafsirCache.set(page, map);
-  return map;
 }

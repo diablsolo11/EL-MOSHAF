@@ -1,4 +1,5 @@
 import type { RemindersConfig } from '../types/quran';
+import { calculateAfterFajrReminder, formatClock } from './fajrTime';
 import { loadLastFiredMap, saveLastFiredMap } from './storage';
 
 export type PermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -49,10 +50,12 @@ interface WindowWithCapacitor extends Window {
 }
 
 const CHANNEL_ID = 'elmoshaf_reminders';
+const AFTER_FAJR_ROLLING_DAYS = 14;
 const REMINDER_IDS = {
   kahfFriday: 1001,
   dailyWird: 1002,
   afterFajr: 1003,
+  afterFajrBase: 2000,
   test: 1099,
 };
 
@@ -142,14 +145,16 @@ export async function syncScheduledReminders(config: RemindersConfig): Promise<v
       });
     }
 
-    // Clear previous reminders first so edits replace them cleanly
-    await native.cancel({
-      notifications: [
-        { id: REMINDER_IDS.kahfFriday },
-        { id: REMINDER_IDS.dailyWird },
-        { id: REMINDER_IDS.afterFajr },
-      ],
-    });
+    // Clear previous reminders (including 14-day rolling auto-Fajr alarms) first
+    const cancelIds = [
+      { id: REMINDER_IDS.kahfFriday },
+      { id: REMINDER_IDS.dailyWird },
+      { id: REMINDER_IDS.afterFajr },
+    ];
+    for (let i = 1; i <= AFTER_FAJR_ROLLING_DAYS; i += 1) {
+      cancelIds.push({ id: REMINDER_IDS.afterFajrBase + i });
+    }
+    await native.cancel({ notifications: cancelIds });
 
     const toSchedule: CapacitorLocalNotification[] = [];
 
@@ -194,22 +199,45 @@ export async function syncScheduledReminders(config: RemindersConfig): Promise<v
     }
 
     if (config.afterFajr.enabled) {
-      toSchedule.push({
-        id: REMINDER_IDS.afterFajr,
-        title: 'بركة ما بعد الفجر',
-        body: 'ابدأ يومك بتلاوة آيات من القرآن الكريم وأذكار الصباح.',
-        channelId: CHANNEL_ID,
-        smallIcon: 'ic_stat_elmoshaf',
-        iconColor: '#144534',
-        schedule: {
-          on: {
-            hour: config.afterFajr.hour,
-            minute: config.afterFajr.minute,
+      if (config.afterFajr.autoFajr !== false) {
+        const nowMs = Date.now();
+        let scheduled = 0;
+        for (let dayOffset = 0; dayOffset <= AFTER_FAJR_ROLLING_DAYS && scheduled < AFTER_FAJR_ROLLING_DAYS; dayOffset += 1) {
+          const targetDate = new Date(nowMs + dayOffset * 86_400_000);
+          const info = calculateAfterFajrReminder(targetDate);
+          if (info.date.getTime() <= nowMs + 10_000) continue;
+          scheduled += 1;
+          toSchedule.push({
+            id: REMINDER_IDS.afterFajrBase + scheduled,
+            title: 'بركة ما بعد الفجر',
+            body: `حان وقت قراءة القرآن بعد الفجر (الفجر ${formatClock(info.fajrHour, info.fajrMinute)}).`,
+            channelId: CHANNEL_ID,
+            smallIcon: 'ic_stat_elmoshaf',
+            iconColor: '#144534',
+            schedule: {
+              at: info.date,
+              allowWhileIdle: true,
+            },
+          });
+        }
+      } else {
+        toSchedule.push({
+          id: REMINDER_IDS.afterFajr,
+          title: 'بركة ما بعد الفجر',
+          body: 'ابدأ يومك بتلاوة آيات من القرآن الكريم وأذكار الصباح.',
+          channelId: CHANNEL_ID,
+          smallIcon: 'ic_stat_elmoshaf',
+          iconColor: '#144534',
+          schedule: {
+            on: {
+              hour: config.afterFajr.hour,
+              minute: config.afterFajr.minute,
+            },
+            repeats: true,
+            allowWhileIdle: true,
           },
-          repeats: true,
-          allowWhileIdle: true,
-        },
-      });
+        });
+      }
     }
 
     if (toSchedule.length > 0) {
@@ -322,12 +350,14 @@ export function checkWebReminders(config: RemindersConfig): void {
     maybeFire('dailyWird', 'موعد الورد اليومي', 'حافظ على وردك اليومي من القرآن الكريم.');
   }
 
-  if (
-    config.afterFajr.enabled &&
-    h === config.afterFajr.hour &&
-    m === config.afterFajr.minute
-  ) {
-    maybeFire('afterFajr', 'بركة ما بعد الفجر', 'ابدأ يومك بتلاوة آيات من القرآن الكريم.');
+  if (config.afterFajr.enabled) {
+    const fajrTarget =
+      config.afterFajr.autoFajr !== false
+        ? calculateAfterFajrReminder(now)
+        : { hour: config.afterFajr.hour, minute: config.afterFajr.minute };
+    if (h === fajrTarget.hour && m === fajrTarget.minute) {
+      maybeFire('afterFajr', 'بركة ما بعد الفجر', 'ابدأ يومك بتلاوة آيات من القرآن الكريم.');
+    }
   }
 
   if (changed) {

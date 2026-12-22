@@ -1,4 +1,5 @@
 import { Bell } from 'lucide-react';
+import { calculateAfterFajrReminder, formatClock } from '../services/fajrTime';
 
 interface RemindersPromptProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface RemindersPromptProps {
  */
 export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
   if (!isOpen) return null;
+  const fajr = calculateAfterFajrReminder();
 
   return (
     <div
@@ -75,7 +77,9 @@ export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">قراءة بعد الفجر</span>
-            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>يومياً · 05:30</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              تلقائي · {formatClock(fajr.hour, fajr.minute)}
+            </span>
           </div>
         </div>
 

@@ -321,7 +321,7 @@ export const MushafPageView = memo(function MushafPageView({
                         revelationLabel={getRevelationLabel(group.revelationType)}
                         ayahCount={group.ayahCount}
                       />
-                      {group.surahNumber !== 1 && group.surahNumber !== 9 && (
+                      {group.surahNumber !== 9 && (
                         <div
                           className="font-quran text-center my-1"
                           style={{
@@ -372,7 +372,7 @@ export const MushafPageView = memo(function MushafPageView({
                         revelationLabel={getRevelationLabel(group.revelationType)}
                         ayahCount={group.ayahCount}
                       />
-                      {group.surahNumber !== 1 && group.surahNumber !== 9 && (
+                      {group.surahNumber !== 9 && (
                         <div
                           className="font-quran text-center my-1"
                           style={{

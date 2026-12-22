@@ -104,6 +104,7 @@ export interface ReminderItem {
   enabled: boolean;
   hour: number; // 0..23
   minute: number; // 0..59
+  autoFajr?: boolean;
 }
 
 export interface RemindersConfig {

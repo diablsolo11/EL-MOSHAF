@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { TOTAL_MUSHAF_PAGES } from '../data/quranMeta';
+import { KHATM_DUA_PAGE, MAX_READER_PAGE, TOTAL_MUSHAF_PAGES } from '../data/quranMeta';
+import { KHATM_DUA_LARGE_SLIDES } from '../data/khatmDua';
 import {
   clearLargePaginationCache,
   paginateAyahsForLargeMode,
   type LargeSlide,
 } from '../services/largePagination';
 import type { FontScaleMode, QuranAyah } from '../types/quran';
+import { KhatmDuaPageView } from './KhatmDuaPageView';
 import { MushafPageView } from './MushafPageView';
 
 export interface SlideSlot {
@@ -160,32 +162,50 @@ export function MushafSlidePager({
     return paginateAyahsForLargeMode(currentPage + 1, ayahs, frameSize.w, frameSize.h);
   }, [isLargeMode, pagesData, currentPage, frameSize.w, frameSize.h, fontVersion]);
 
-  const safeSubPage = currSlides
-    ? Math.max(0, Math.min(currSlides.length - 1, currentSubPage))
-    : 0;
+  const currTotalSubSlides =
+    currentPage === KHATM_DUA_PAGE
+      ? isLargeMode
+        ? KHATM_DUA_LARGE_SLIDES.length
+        : 1
+      : currSlides
+        ? currSlides.length
+        : 1;
+
+  const safeSubPage = Math.max(0, Math.min(currTotalSubSlides - 1, currentSubPage));
 
   // Clamp parent subPage cleanly if screen resized / font loaded and slide count shrank
   useEffect(() => {
+    if (currentPage === KHATM_DUA_PAGE) {
+      if (currentSubPage >= currTotalSubSlides) {
+        onSlideChange(currentPage, Math.max(0, currTotalSubSlides - 1));
+      }
+      return;
+    }
     if (isLargeMode && currSlides && currentSubPage >= currSlides.length) {
       onSlideChange(currentPage, Math.max(0, currSlides.length - 1));
     }
-  }, [isLargeMode, currSlides, currentSubPage, currentPage, onSlideChange]);
+  }, [isLargeMode, currSlides, currTotalSubSlides, currentSubPage, currentPage, onSlideChange]);
 
   const nextSlot: SlideSlot | null = useMemo(() => {
-    if (isLargeMode && currSlides && safeSubPage < currSlides.length - 1) {
+    if (isLargeMode && safeSubPage < currTotalSubSlides - 1) {
       return { page: currentPage, subPage: safeSubPage + 1 };
     }
-    if (currentPage < TOTAL_MUSHAF_PAGES) {
+    if (currentPage < MAX_READER_PAGE) {
       return { page: currentPage + 1, subPage: 0 };
     }
     return null;
-  }, [isLargeMode, currSlides, safeSubPage, currentPage]);
+  }, [isLargeMode, safeSubPage, currTotalSubSlides, currentPage]);
 
   const prevSlot: SlideSlot | null = useMemo(() => {
     if (isLargeMode && safeSubPage > 0) {
       return { page: currentPage, subPage: safeSubPage - 1 };
     }
     if (currentPage > 1) {
+      if (currentPage === KHATM_DUA_PAGE) {
+        const targetSub =
+          isLargeMode && prevPageSlides ? Math.max(0, prevPageSlides.length - 1) : 0;
+        return { page: TOTAL_MUSHAF_PAGES, subPage: targetSub };
+      }
       const targetSub =
         isLargeMode && prevPageSlides ? Math.max(0, prevPageSlides.length - 1) : 0;
       return { page: currentPage - 1, subPage: targetSub };
@@ -369,6 +389,9 @@ export function MushafSlidePager({
 
   const renderSlotContent = (slot: SlideSlot | null, isCenter: boolean) => {
     if (!slot) return null;
+    if (slot.page === KHATM_DUA_PAGE) {
+      return <KhatmDuaPageView fontScale={fontScale} subPage={slot.subPage} />;
+    }
     const ayahs = pagesData[slot.page];
 
     if (isCenter && loadingCurrent && !ayahs) {
