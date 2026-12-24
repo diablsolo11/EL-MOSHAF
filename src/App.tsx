@@ -756,8 +756,41 @@ export default function App() {
     return 'up_to_date';
   }, []);
 
-  // Keyboard arrow navigation (RTL)
+  // Android Hardware Back button & Keyboard arrow navigation (RTL)
   useEffect(() => {
+    const win = window as unknown as { __handleAndroidBack?: () => boolean };
+    win.__handleAndroidBack = () => {
+      if (remoteUpdate) {
+        // Mandatory update dialog stays locked
+        return true;
+      }
+      if (whatsNew) {
+        markWhatsNewSeen(whatsNew.versionCode);
+        setWhatsNew(null);
+        return true;
+      }
+      if (showRemindersPrompt) {
+        return true;
+      }
+      if (tafsirOpen) {
+        setTafsirOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (indexOpen) {
+        setIndexOpen(false);
+        return true;
+      }
+      if (hudVisible) {
+        setHudVisible(false);
+        return true;
+      }
+      return false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (remoteUpdate) {
         if (e.key === 'Escape') {
@@ -787,8 +820,64 @@ export default function App() {
     };
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, settingsOpen, indexOpen, tafsirOpen, remoteUpdate, goToPage]);
+    return () => {
+      delete win.__handleAndroidBack;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [
+    currentPage,
+    settingsOpen,
+    indexOpen,
+    tafsirOpen,
+    hudVisible,
+    whatsNew,
+    showRemindersPrompt,
+    remoteUpdate,
+    goToPage,
+  ]);
+
+  // Keep screen gently awake while reading on mobile browsers / PWAs (releases automatically in background)
+  useEffect(() => {
+    const nav = navigator as unknown as {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (!nav?.wakeLock) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let active = true;
+
+    const acquire = () => {
+      if (!active || document.hidden) return;
+      nav.wakeLock
+        ?.request('screen')
+        .then((s) => {
+          if (!active) {
+            void s.release();
+          } else {
+            sentinel = s;
+          }
+        })
+        .catch(() => {});
+    };
+
+    const onVis = () => {
+      if (document.hidden) {
+        if (sentinel) {
+          void sentinel.release();
+          sentinel = null;
+        }
+      } else {
+        acquire();
+      }
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      if (sentinel) void sentinel.release();
+    };
+  }, []);
 
   const currentSurahMeta = getSurahMeta(currentSurahNumber);
   const activeSurahAyah =

@@ -32,12 +32,22 @@
   [data-theme="sepia"],
   .dark,
   [data-theme="night"] {
-    /* Guarantee clear spacing below Android status/notification bar even if env() returns 0 */
-    --safe-top: 34px;
-    --safe-top: max(env(safe-area-inset-top, 0px), 34px);
-    --safe-bottom: 16px;
-    --safe-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
+    /* Guarantee clear spacing below Android status/notification bar on mobile browsers */
+    --safe-top: 24px;
+    --safe-top: max(env(safe-area-inset-top, 0px), 24px);
+    --safe-bottom: 14px;
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
   }
+}
+
+/* Native Android APK applies exact hardware cutout, status bar & 3-button/gesture bar insets via WindowInsetsCompat */
+html[data-native-insets="1"],
+html[data-native-insets="1"] [data-theme="parchment"],
+html[data-native-insets="1"] [data-theme="sepia"],
+html[data-native-insets="1"] [data-theme="night"],
+html[data-native-insets="1"].dark {
+  --safe-top: 8px;
+  --safe-bottom: 8px;
 }
 
 [data-theme="sepia"] {
@@ -97,6 +107,12 @@
     overscroll-behavior: none;
     overscroll-behavior-x: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
   }
 }
 

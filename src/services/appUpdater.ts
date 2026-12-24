@@ -1,7 +1,6 @@
 import appVersion from '../../app-version.json';
 
-const GITHUB_LATEST_RELEASE_API =
-  'https://api.github.com/repos/diablsolo11/EL-MOSHAF/releases/latest';
+const DEFAULT_GITHUB_REPO = 'diablsolo11/EL-MOSHAF';
 
 const LAST_SEEN_VERSION_CODE_KEY = 'mushaf_last_seen_version_code_v1';
 const PENDING_UPDATE_NOTES_KEY = 'mushaf_pending_update_notes_v1';
@@ -17,6 +16,8 @@ const EXISTING_USER_KEYS = [
 export interface InstalledVersionInfo {
   versionCode: number;
   versionName: string;
+  updateVersionUrl?: string;
+  githubRepo?: string;
 }
 
 export interface RemoteUpdateInfo {
@@ -46,9 +47,15 @@ interface PendingNotesRecord {
 }
 
 interface NativeAppUpdaterPlugin {
-  getAppInfo(): Promise<{ versionCode: number; versionName: string }>;
+  getAppInfo(): Promise<{
+    versionCode: number;
+    versionName: string;
+    updateVersionUrl?: string;
+    githubRepo?: string;
+  }>;
   checkLatestRelease?: () => Promise<{
     found: boolean;
+    currentVersionCode?: number;
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
@@ -57,7 +64,10 @@ interface NativeAppUpdaterPlugin {
   }>;
   canInstallPackages(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
-  downloadAndInstall(options: { url: string }): Promise<{ started: boolean }>;
+  downloadAndInstall(options: { url: string }): Promise<{
+    started: boolean;
+    permissionRequired?: boolean;
+  }>;
   addListener?: (
     eventName: 'downloadProgress',
     cb: (data: UpdateDownloadProgress) => void,
@@ -69,7 +79,11 @@ function getCapacitorObject(): {
   Plugins?: Record<string, unknown>;
 } | null {
   if (typeof window === 'undefined') return null;
-  return (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: Record<string, unknown> } }).Capacitor ?? null;
+  return (
+    window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean; Plugins?: Record<string, unknown> };
+    }
+  ).Capacitor ?? null;
 }
 
 function getNativeUpdaterPlugin(): NativeAppUpdaterPlugin | null {
@@ -85,9 +99,13 @@ export function isNativeAppUpdaterAvailable(): boolean {
 }
 
 export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
+  const fallbackRepo =
+    (import.meta.env.VITE_GITHUB_REPOSITORY as string | undefined)?.trim() || DEFAULT_GITHUB_REPO;
   const fallback: InstalledVersionInfo = {
     versionCode: Number(appVersion.versionCode) || 1,
     versionName: String(appVersion.versionName || '1.0.0'),
+    updateVersionUrl: `https://raw.githubusercontent.com/${fallbackRepo}/main/version.json`,
+    githubRepo: fallbackRepo,
   };
   const plugin = getNativeUpdaterPlugin();
   if (!plugin || typeof plugin.getAppInfo !== 'function') {
@@ -98,7 +116,18 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
     const code = Number(info?.versionCode);
     const name = typeof info?.versionName === 'string' ? info.versionName.trim() : '';
     if (Number.isFinite(code) && code > 0 && name) {
-      return { versionCode: code, versionName: name };
+      return {
+        versionCode: code,
+        versionName: name,
+        updateVersionUrl:
+          typeof info?.updateVersionUrl === 'string' && info.updateVersionUrl.trim()
+            ? info.updateVersionUrl.trim()
+            : fallback.updateVersionUrl,
+        githubRepo:
+          typeof info?.githubRepo === 'string' && info.githubRepo.trim()
+            ? info.githubRepo.trim()
+            : fallbackRepo,
+      };
     }
   } catch {
     // Fallback to bundled manifest info
@@ -153,8 +182,8 @@ async function checkLatestReleaseViaNative(
 }
 
 /**
- * Checks GitHub Releases (native version.json first with zero API rate limits,
- * then falls back to GitHub Releases REST API).
+ * Checks raw.githubusercontent.com/<repo>/main/version.json (via native BuildConfig URL first,
+ * then JS fetch fallback with GitHub Release API backup).
  * Returns null silently when offline, on web, or when already up to date.
  */
 export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
@@ -176,7 +205,42 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
   const timeoutId = window.setTimeout(() => controller.abort(), 7000);
 
   try {
-    const res = await fetch(GITHUB_LATEST_RELEASE_API, {
+    // Try raw main/version.json directly in JS as backup
+    const rawUrlBase =
+      installed.updateVersionUrl ||
+      `https://raw.githubusercontent.com/${installed.githubRepo || DEFAULT_GITHUB_REPO}/main/version.json`;
+    const rawRes = await fetch(`${rawUrlBase}?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (rawRes.ok) {
+      const json = (await rawRes.json()) as {
+        latest_version_code?: number;
+        latest_version_name?: string;
+        download_url?: string;
+        changelog?: string[] | string;
+      };
+      const vCode = Number(json?.latest_version_code);
+      const vName = typeof json?.latest_version_name === 'string' ? json.latest_version_name.trim() : '';
+      const apkUrl = typeof json?.download_url === 'string' ? json.download_url.trim() : '';
+      if (Number.isFinite(vCode) && vCode > installed.versionCode && vName && apkUrl.startsWith('https://')) {
+        const notes = Array.isArray(json.changelog)
+          ? json.changelog.map((n) => String(n).trim()).filter(Boolean)
+          : parseReleaseNotes(json.changelog);
+        return {
+          versionCode: vCode,
+          versionName: vName,
+          apkUrl,
+          notes,
+          tagName: `v${vName}+${vCode}`,
+        };
+      }
+    }
+
+    // Last resort: GitHub Releases API
+    const repoSlug = installed.githubRepo || DEFAULT_GITHUB_REPO;
+    const res = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
       method: 'GET',
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',
@@ -290,7 +354,10 @@ export async function downloadAndInstallUpdate(update: RemoteUpdateInfo): Promis
     throw new Error('التحديث الداخلي متاح داخل تطبيق أندرويد المثبت فقط.');
   }
   savePendingUpdateNotes(update);
-  await plugin.downloadAndInstall({ url: update.apkUrl });
+  const res = await plugin.downloadAndInstall({ url: update.apkUrl });
+  if (res && res.started === false && res.permissionRequired) {
+    await plugin.openInstallPermissionSettings();
+  }
 }
 
 export async function resolveWhatsNewOnLaunch(): Promise<WhatsNewInfo | null> {

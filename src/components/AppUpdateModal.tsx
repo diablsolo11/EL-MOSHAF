@@ -56,7 +56,7 @@ export function AppUpdateModal({
 
       {/* Archival card */}
       <div
-        className="relative z-10 w-full max-w-sm rounded-sm border p-6 text-center space-y-5"
+        className="relative z-10 w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-sm border p-5 sm:p-6 text-center space-y-5"
         style={{
           backgroundColor: 'var(--bg-page)',
           borderColor: 'var(--border-frame)',

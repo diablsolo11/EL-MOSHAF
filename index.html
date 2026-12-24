@@ -82,6 +82,12 @@
           } else {
             root.classList.remove('dark');
           }
+          if (
+            (navigator.userAgent && navigator.userAgent.indexOf('ElMoshafNative') !== -1) ||
+            (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
+          ) {
+            root.setAttribute('data-native-insets', '1');
+          }
         } catch (e) {}
       })();
     </script>

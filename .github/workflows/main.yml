@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
 
     steps:
@@ -31,6 +32,8 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build web app (includes full offline Quran)
+        env:
+          VITE_GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           npm run build
           rm -rf dist/assets/aistudio
@@ -223,38 +226,63 @@ jobs:
           name: EL-MOSHAF-DEBUG-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish Signed GitHub Release (for In-App Auto-Updater)
+      - name: Publish Signed GitHub Release & Auto-Update version.json on main
         if: steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+          TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(v.versionName)")"
           VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(v.versionCode)")"
           TAG="v${VERSION_NAME}+${VERSION_CODE}"
-          APK_NAME="EL-MOSHAF-v${VERSION_NAME}.apk"
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/v${VERSION_NAME}%2B${VERSION_CODE}/${APK_NAME}"
-          DOWNLOAD_URL="$DOWNLOAD_URL" node -e "
-            const fs = require('fs');
-            const v = require('./app-version.json');
-            fs.writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));
-            fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', JSON.stringify({
-              latest_version_code: Number(v.versionCode),
-              latest_version_name: String(v.versionName),
-              download_url: process.env.DOWNLOAD_URL,
-              changelog: Array.isArray(v.notes) ? v.notes : []
-            }, null, 2));
-          "
+          ENCODED_TAG="${TAG//+/%2B}"
+
           RAW_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           if [ -z "$RAW_APK" ]; then
             echo "::error::No signed release APK found for GitHub Release"
             exit 1
           fi
+
+          REPO_NAME="${REPO_SLUG#*/}"
+          APK_NAME="${REPO_NAME}-v${VERSION_NAME}.apk"
+          DOWNLOAD_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${APK_NAME}"
+
+          DOWNLOAD_URL="$DOWNLOAD_URL" node -e "
+            const fs = require('fs');
+            const v = require('./app-version.json');
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));
+            const versionJson = JSON.stringify({
+              latest_version_code: Number(v.versionCode),
+              latest_version_name: String(v.versionName),
+              download_url: process.env.DOWNLOAD_URL,
+              changelog: Array.isArray(v.notes) ? v.notes : []
+            }, null, 2) + '\n';
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
+            fs.writeFileSync('version.json', versionJson);
+          "
+
           RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
-          VERSION_JSON="$RUNNER_TEMP/version.json"
+          VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
           cp "$RAW_APK" "$RELEASE_APK"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" "$VERSION_JSON" --clobber
+            gh release upload "$TAG" "$RELEASE_APK" "$VERSION_JSON_ASSET" --clobber
             gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$TAG" "$RELEASE_APK" "$VERSION_JSON" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG" "$RELEASE_APK" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+
+          # Auto-commit and push updated version.json back to main (only on branch pushes)
+          if [ "${{ github.ref_type }}" = "branch" ]; then
+            cp version.json "$RUNNER_TEMP/version.json.new"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git pull --rebase origin "$TARGET_BRANCH" || true
+            cp "$RUNNER_TEMP/version.json.new" version.json
+            git add version.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(release): update version.json to ${TAG} [skip ci]"
+              git push origin "HEAD:${TARGET_BRANCH}"
+            fi
           fi

@@ -227,11 +227,37 @@ export function MushafSlidePager({
       window.clearTimeout(commitTimerRef.current);
       commitTimerRef.current = null;
     }
+    dragRef.current = null;
     animatingRef.current = false;
     setAnimatingTo(null);
     setDragOffset(0);
     setIsDragging(false);
   }, [currentPage, safeSubPage]);
+
+  // Recover cleanly if OS notification bar, incoming call, or edge-back gesture steals touch without pointercancel
+  useEffect(() => {
+    const cancelStuckDrag = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      animatingRef.current = false;
+      setIsDragging(false);
+      setAnimatingTo('center');
+      setDragOffset(0);
+      if (commitTimerRef.current) {
+        window.clearTimeout(commitTimerRef.current);
+      }
+      commitTimerRef.current = window.setTimeout(() => {
+        setAnimatingTo(null);
+      }, SLIDE_DURATION_MS);
+    };
+
+    window.addEventListener('blur', cancelStuckDrag);
+    document.addEventListener('visibilitychange', cancelStuckDrag);
+    return () => {
+      window.removeEventListener('blur', cancelStuckDrag);
+      document.removeEventListener('visibilitychange', cancelStuckDrag);
+    };
+  }, []);
 
   const finishTransition = (direction: 'next' | 'prev' | 'center') => {
     if (commitTimerRef.current) {

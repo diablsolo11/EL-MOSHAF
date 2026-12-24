@@ -119,7 +119,7 @@ export function BottomHud({
         aria-hidden={!visible}
       >
         <div
-          className="border-t px-2 sm:px-6 pt-3"
+          className="border-t px-1 sm:px-6 pt-2.5 sm:pt-3"
           style={{
             paddingBottom: 'var(--safe-bottom)',
             backgroundColor: 'var(--bg-page)',
@@ -129,7 +129,7 @@ export function BottomHud({
         >
           <div className="max-w-[700px] mx-auto">
             {/* 6 Clean Icon Controls */}
-            <div className="flex items-stretch justify-between gap-0.5 sm:gap-1">
+            <div className="flex items-stretch justify-between gap-0 sm:gap-1">
               <button
                 type="button"
                 onClick={onOpenSurahs}

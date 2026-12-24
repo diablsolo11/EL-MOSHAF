@@ -1,5 +1,27 @@
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
+
+function resolveGitHubRepo() {
+  const fromEnv = (process.env.GITHUB_REPOSITORY || '').trim();
+  if (/^[^/]+\/[^/]+$/.test(fromEnv)) return fromEnv;
+  try {
+    const remote = execSync('git config --get remote.origin.url', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    }).trim();
+    const match = remote.match(/github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/i);
+    if (match && match[1]) return match[1];
+  } catch {
+    // Ignore when .git is absent locally
+  }
+  return 'diablsolo11/EL-MOSHAF';
+}
+
+const GITHUB_REPO = resolveGitHubRepo();
+const UPDATE_VERSION_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/version.json`;
+const RELEASE_VERSION_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/version.json`;
+const LATEST_RELEASE_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 
 let appVersion = { versionCode: 2, versionName: '1.1.0' };
 const appVersionPath = path.join(__dirname, '..', 'app-version.json');
@@ -43,6 +65,13 @@ if (fs.existsSync(manifestPath)) {
     xml = xml.replace('</manifest>', `${missing.join('\n')}\n</manifest>`);
   }
 
+  if (!xml.includes('android:resizeableActivity')) {
+    xml = xml.replace(
+      /(<activity\b[^>]*android:name="\.MainActivity"[^>]*)/,
+      '$1\n            android:resizeableActivity="true"\n            android:windowSoftInputMode="adjustResize"',
+    );
+  }
+
   if (!xml.includes('MorningQuranService')) {
     const components = [
       '        <service',
@@ -54,6 +83,11 @@ if (fs.existsSync(manifestPath)) {
       '            android:exported="false">',
       '            <intent-filter>',
       '                <action android:name="android.intent.action.BOOT_COMPLETED" />',
+      '                <action android:name="android.intent.action.QUICKBOOT_POWERON" />',
+      '                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />',
+      '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />',
+      '                <action android:name="android.intent.action.TIME_SET" />',
+      '                <action android:name="android.intent.action.TIMEZONE_CHANGED" />',
       '            </intent-filter>',
       '        </receiver>',
     ].join('\n');
@@ -109,10 +143,12 @@ if (fs.existsSync(manifestPath)) {
 // 2. Emerald splash drawables & themes for Android 6–15+ (zero black/white flash in light OR dark mode!)
 const valuesDir = 'android/app/src/main/res/values';
 const valuesNightDir = 'android/app/src/main/res/values-night';
+const valuesV28Dir = 'android/app/src/main/res/values-v28';
 const valuesV31Dir = 'android/app/src/main/res/values-v31';
 const drawableDir = 'android/app/src/main/res/drawable';
 fs.mkdirSync(valuesDir, { recursive: true });
 fs.mkdirSync(valuesNightDir, { recursive: true });
+fs.mkdirSync(valuesV28Dir, { recursive: true });
 fs.mkdirSync(valuesV31Dir, { recursive: true });
 fs.mkdirSync(drawableDir, { recursive: true });
 
@@ -260,7 +296,32 @@ fs.writeFileSync(
   'utf8',
 );
 
-// Android 12+ (API 31+) native SplashScreen API override — prevents white/black system flash
+// Android 9–11 (API 28+) punch-hole / notch shortEdges support
+fs.writeFileSync(
+  path.join(valuesV28Dir, 'styles.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.NoActionBarLaunch" parent="${launchParent}">
+        <item name="android:windowBackground">@drawable/splash_screen</item>
+        <item name="android:statusBarColor">#093b2c</item>
+        <item name="android:navigationBarColor">#093b2c</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:statusBarColor">#093b2c</item>
+        <item name="android:navigationBarColor">#093b2c</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
+`,
+  'utf8',
+);
+
+// Android 12+ (API 31+) native SplashScreen API + notch cutout override
 fs.writeFileSync(
   path.join(valuesV31Dir, 'styles.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -273,6 +334,7 @@ fs.writeFileSync(
         <item name="android:statusBarColor">#093b2c</item>
         <item name="android:navigationBarColor">#093b2c</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
@@ -280,6 +342,7 @@ fs.writeFileSync(
         <item name="android:windowBackground">@color/splash_bg</item>
         <item name="android:statusBarColor">#093b2c</item>
         <item name="android:navigationBarColor">#093b2c</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>
 `,
@@ -328,12 +391,27 @@ const statIconXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_elmoshaf.xml'), statIconXml, 'utf8');
 
-// 6. Sync app version & enable secure Release signing via GitHub Secrets (never hardcoded)
+// 6. Sync app version, dynamic GitHub update URLs (BuildConfig), & Release signing via CI secrets
 const gradlePath = 'android/app/build.gradle';
 if (fs.existsSync(gradlePath)) {
   let gradle = fs.readFileSync(gradlePath, 'utf8');
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${appVersion.versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${appVersion.versionName}"`);
+
+  if (!gradle.includes('UPDATE_VERSION_URL')) {
+    gradle = gradle.replace(
+      /(versionName\s+"[^"]*")/,
+      `$1\n        buildConfigField "String", "UPDATE_VERSION_URL", "\\"${UPDATE_VERSION_URL}\\""\n        buildConfigField "String", "RELEASE_VERSION_URL", "\\"${RELEASE_VERSION_URL}\\""\n        buildConfigField "String", "LATEST_RELEASE_PAGE_URL", "\\"${LATEST_RELEASE_PAGE_URL}\\""\n        buildConfigField "String", "GITHUB_REPO", "\\"${GITHUB_REPO}\\""`,
+    );
+  }
+
+  if (!/buildFeatures\s*\{[\s\S]*buildConfig\s+true/.test(gradle)) {
+    gradle = gradle.replace(
+      /(android\s*\{)/,
+      `$1\n    buildFeatures {\n        buildConfig true\n    }`,
+    );
+  }
+
   if (!gradle.includes('RELEASE_STORE_FILE')) {
     gradle += `
 // Release signing configured strictly from CI environment variables
@@ -357,8 +435,8 @@ if (releaseStorePath != null && new File(releaseStorePath).exists()) {
     }
 }
 `;
-    fs.writeFileSync(gradlePath, gradle, 'utf8');
   }
+  fs.writeFileSync(gradlePath, gradle, 'utf8');
 }
 
 // 7. Patch MainActivity.java so Android WebView matches web layout identically (no OS textZoom distortion, no overscroll bounce, #093b2c bg)
@@ -383,7 +461,7 @@ if (mainActivityPath) {
   const pkgMatch = java.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
   const pkgName = pkgMatch ? pkgMatch[1] : 'com.redfox.elmoshaf';
 
-  // 7a. Generate MorningQuranService.java (Normal-mode-only foreground streamer with duration timer & exact resume)
+  // 7a. Generate MorningQuranService.java (Normal-mode auto / anytime manual foreground streamer with backup CDN, headset safety & API 26+ AudioFocus)
   fs.writeFileSync(
     path.join(pkgDir, 'MorningQuranService.java'),
     `package ${pkgName};
@@ -400,6 +478,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
@@ -436,13 +515,27 @@ public class MorningQuranService extends Service {
 
     private MediaPlayer player;
     private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int pendingSeekMs = 0;
+    private int streamAttempt = 0;
     private boolean ringerReceiverRegistered = false;
 
     private final Runnable timerStopRunnable = () -> {
         saveProgressNow();
         stopPlaybackAndService();
+    };
+
+    private final Runnable prepareTimeoutRunnable = () -> {
+        if (buffering) {
+            if (streamAttempt == 0 && isNetworkAvailable(MorningQuranService.this)) {
+                streamAttempt = 1;
+                beginStreaming(activeReciter, activeSurah, activePositionMs, true);
+            } else {
+                saveProgressNow();
+                stopPlaybackAndService();
+            }
+        }
     };
 
     private final Runnable progressTickRunnable = new Runnable() {
@@ -463,6 +556,12 @@ public class MorningQuranService extends Service {
     private final BroadcastReceiver ringerReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            String action = intent != null ? intent.getAction() : null;
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(action)) {
+                saveProgressNow();
+                stopPlaybackAndService();
+                return;
+            }
             if (!ignoreRingerMode && !isNormalRingerMode(context)) {
                 saveProgressNow();
                 stopPlaybackAndService();
@@ -574,6 +673,7 @@ public class MorningQuranService extends Service {
         ensureChannel();
         IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
         filter.addAction("android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION");
+        filter.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         }
@@ -638,7 +738,7 @@ public class MorningQuranService extends Service {
 
         activePositionMs = seekMs;
         scheduleSessionTimer(durationMin);
-        beginStreaming(activeReciter, activeSurah, seekMs);
+        beginStreaming(activeReciter, activeSurah, seekMs, false);
         return START_NOT_STICKY;
     }
 
@@ -718,19 +818,52 @@ public class MorningQuranService extends Service {
             .build();
     }
 
-    private String buildStreamUrl(String reciter, int surah) {
-        String base = "ar.mahermuaiqly".equals(reciter)
+    private String buildStreamUrl(String reciter, int surah, boolean useBackupMirror) {
+        String padded = String.format(java.util.Locale.US, "%03d", surah);
+        if (useBackupMirror) {
+            String backupBase = "ar.mahermuaiqly".equals(reciter)
+                ? "https://download.quranicaudio.com/quran/maher_256/"
+                : "https://download.quranicaudio.com/quran/yasser_ad-dussary/";
+            return backupBase + padded + ".mp3";
+        }
+        String primaryBase = "ar.mahermuaiqly".equals(reciter)
             ? "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/"
             : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/";
-        String padded = String.format(java.util.Locale.US, "%03d", surah);
-        return base + padded + ".mp3";
+        return primaryBase + padded + ".mp3";
     }
 
-    private void beginStreaming(String reciter, int surah, int seekMs) {
+    private void requestAudioFocusCompat(AudioAttributes attrs) {
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest == null) {
+                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(true)
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build();
+            }
+            audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+    }
+
+    private void abandonAudioFocusCompat() {
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+            audioManager.abandonAudioFocusRequest(audioFocusRequest);
+        } else {
+            audioManager.abandonAudioFocus(focusListener);
+        }
+    }
+
+    private void beginStreaming(String reciter, int surah, int seekMs, boolean isRetry) {
         releasePlayer();
         handler.removeCallbacks(progressTickRunnable);
+        handler.removeCallbacks(prepareTimeoutRunnable);
         buffering = true;
         playing = false;
+        streamAttempt = isRetry ? 1 : 0;
         pendingSeekMs = Math.max(0, seekMs);
 
         if ((!ignoreRingerMode && !isNormalRingerMode(this)) || !isNetworkAvailable(this)) {
@@ -738,21 +871,21 @@ public class MorningQuranService extends Service {
             return;
         }
 
-        if (audioManager != null) {
-            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-        }
+        AudioAttributes attrs = new AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .build();
+        requestAudioFocusCompat(attrs);
 
         try {
             player = new MediaPlayer();
             player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            player.setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            );
-            player.setDataSource(buildStreamUrl(reciter, surah));
+            player.setAudioAttributes(attrs);
+            player.setDataSource(buildStreamUrl(reciter, surah, isRetry));
+            handler.postDelayed(prepareTimeoutRunnable, 25_000L);
+
             player.setOnPreparedListener(mp -> {
+                handler.removeCallbacks(prepareTimeoutRunnable);
                 if (!ignoreRingerMode && !isNormalRingerMode(this)) {
                     stopPlaybackAndService();
                     return;
@@ -769,22 +902,33 @@ public class MorningQuranService extends Service {
                 if (nm != null) nm.notify(NOTIF_ID, buildNotification());
             });
             player.setOnCompletionListener(mp -> {
+                handler.removeCallbacks(prepareTimeoutRunnable);
                 int nextSurah = activeSurah >= 114 ? 1 : activeSurah + 1;
                 persistResume(this, nextSurah, 0);
                 if (isNetworkAvailable(this) && (ignoreRingerMode || isNormalRingerMode(this))) {
-                    beginStreaming(activeReciter, nextSurah, 0);
+                    beginStreaming(activeReciter, nextSurah, 0, false);
                 } else {
                     stopPlaybackAndService();
                 }
             });
             player.setOnErrorListener((mp, what, extra) -> {
+                handler.removeCallbacks(prepareTimeoutRunnable);
+                if (streamAttempt == 0 && isNetworkAvailable(this)) {
+                    beginStreaming(activeReciter, activeSurah, activePositionMs, true);
+                    return true;
+                }
                 saveProgressNow();
                 stopPlaybackAndService();
                 return true;
             });
             player.prepareAsync();
         } catch (Exception e) {
-            stopPlaybackAndService();
+            handler.removeCallbacks(prepareTimeoutRunnable);
+            if (streamAttempt == 0 && isNetworkAvailable(this)) {
+                beginStreaming(activeReciter, activeSurah, activePositionMs, true);
+            } else {
+                stopPlaybackAndService();
+            }
         }
     }
 
@@ -805,13 +949,12 @@ public class MorningQuranService extends Service {
     private void stopPlaybackAndService() {
         handler.removeCallbacks(timerStopRunnable);
         handler.removeCallbacks(progressTickRunnable);
+        handler.removeCallbacks(prepareTimeoutRunnable);
         playing = false;
         buffering = false;
         activeEndsAtMs = 0L;
         releasePlayer();
-        if (audioManager != null) {
-            audioManager.abandonAudioFocus(focusListener);
-        }
+        abandonAudioFocusCompat();
         stopForeground(true);
         stopSelf();
     }
@@ -824,6 +967,7 @@ public class MorningQuranService extends Service {
         }
         handler.removeCallbacks(timerStopRunnable);
         handler.removeCallbacks(progressTickRunnable);
+        handler.removeCallbacks(prepareTimeoutRunnable);
         if (ringerReceiverRegistered) {
             try {
                 unregisterReceiver(ringerReceiver);
@@ -835,9 +979,7 @@ public class MorningQuranService extends Service {
         buffering = false;
         activeEndsAtMs = 0L;
         releasePlayer();
-        if (audioManager != null) {
-            audioManager.abandonAudioFocus(focusListener);
-        }
+        abandonAudioFocusCompat();
         super.onDestroy();
     }
 }
@@ -887,7 +1029,12 @@ public class MorningQuranReceiver extends BroadcastReceiver {
         int resumeSurah = sp.getInt("resumeSurah", 1);
         int resumePositionMs = sp.getInt("resumePositionMs", 0);
 
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+            || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+            || Intent.ACTION_TIME_CHANGED.equals(action)
+            || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+            || "android.intent.action.QUICKBOOT_POWERON".equals(action)
+            || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) {
             if (enabled) {
                 scheduleNext(context, hour, minute);
             }
@@ -1094,31 +1241,36 @@ public class MorningQuranPlugin extends Plugin {
     'utf8',
   );
 
-  // 7d. Generate AppUpdaterPlugin.java (In-app APK downloader + Unknown Sources prompt + PackageInstaller launcher)
+  // 7d. Generate AppUpdaterPlugin.java (Checks raw main/version.json -> compares latest_version_code vs BuildConfig.VERSION_CODE -> Cache APK + Progress + FileProvider install)
   fs.writeFileSync(
     path.join(pkgDir, 'AppUpdaterPlugin.java'),
     `package ${pkgName};
 
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import androidx.core.content.FileProvider;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
@@ -1126,20 +1278,98 @@ public class AppUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void getAppInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("versionCode", BuildConfig.VERSION_CODE);
+        ret.put("versionName", BuildConfig.VERSION_NAME);
+        ret.put("updateVersionUrl", BuildConfig.UPDATE_VERSION_URL);
+        ret.put("githubRepo", BuildConfig.GITHUB_REPO);
+        call.resolve(ret);
+    }
+
+    private JSObject fetchVersionJson(String baseUrl) {
+        HttpURLConnection conn = null;
         try {
-            Context ctx = getContext();
-            PackageInfo pInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            long vCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? pInfo.getLongVersionCode()
-                : pInfo.versionCode;
-            String vName = pInfo.versionName != null ? pInfo.versionName : "1.0.0";
-            JSObject ret = new JSObject();
-            ret.put("versionCode", vCode);
-            ret.put("versionName", vName);
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject("Failed to read installed app version", e);
+            String currentUrl = baseUrl + (baseUrl.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+            for (int hop = 0; hop < 6; hop++) {
+                URL url = new URL(currentUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setUseCaches(false);
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(7000);
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
+                conn.connect();
+
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.isEmpty()) break;
+                    currentUrl = new URL(url, loc).toString();
+                    continue;
+                }
+
+                if (code >= 200 && code < 300) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), "UTF-8")
+                    )) {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            sb.append(line);
+                        }
+                    }
+                    conn.disconnect();
+                    conn = null;
+
+                    JSONObject json = new JSONObject(sb.toString());
+                    long latestCode = json.optLong("latest_version_code", 0L);
+                    String latestName = json.optString("latest_version_name", "").trim();
+                    String apkUrl = json.optString("download_url", "").trim();
+
+                    JSArray changelog = new JSArray();
+                    JSONArray notesArr = json.optJSONArray("changelog");
+                    if (notesArr != null) {
+                        for (int i = 0; i < notesArr.length(); i++) {
+                            String item = notesArr.optString(i, "").trim();
+                            if (!item.isEmpty()) changelog.put(item);
+                        }
+                    } else {
+                        String notesText = json.optString("changelog", "").trim();
+                        if (!notesText.isEmpty()) {
+                            for (String line : notesText.split("\\r?\\n")) {
+                                String clean = line.trim();
+                                if (!clean.isEmpty()) changelog.put(clean);
+                            }
+                        }
+                    }
+
+                    if (latestCode > 0 && !latestName.isEmpty() && apkUrl.startsWith("https://")) {
+                        JSObject ret = new JSObject();
+                        ret.put("found", latestCode > BuildConfig.VERSION_CODE);
+                        ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
+                        ret.put("versionCode", latestCode);
+                        ret.put("versionName", latestName);
+                        ret.put("apkUrl", apkUrl);
+                        ret.put("changelog", changelog);
+                        ret.put("tagName", "v" + latestName + "+" + latestCode);
+                        return ret;
+                    }
+                }
+                break;
+            }
+        } catch (Exception ignored) {
+            // Fall through to secondary source
+        } finally {
+            if (conn != null) conn.disconnect();
         }
+        return null;
     }
 
     @PluginMethod
@@ -1147,84 +1377,27 @@ public class AppUpdaterPlugin extends Plugin {
         DOWNLOAD_EXECUTOR.execute(() -> {
             HttpURLConnection conn = null;
             try {
-                // 1. Primary: fetch atomic version.json from latest GitHub Release (zero API rate limit)
-                String currentUrl = "https://github.com/diablsolo11/EL-MOSHAF/releases/latest/download/version.json";
-                for (int hop = 0; hop < 6; hop++) {
-                    URL url = new URL(currentUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(7000);
-                    conn.setReadTimeout(7000);
-                    conn.setRequestProperty("User-Agent", "EL-MOSHAF-Updater/1.0");
-                    conn.connect();
-
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                        || code == HttpURLConnection.HTTP_MOVED_PERM
-                        || code == HttpURLConnection.HTTP_SEE_OTHER
-                        || code == 307
-                        || code == 308) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        conn = null;
-                        if (loc == null || loc.isEmpty()) break;
-                        currentUrl = new URL(url, loc).toString();
-                        continue;
-                    }
-
-                    if (code >= 200 && code < 300) {
-                        java.io.BufferedReader reader = new java.io.BufferedReader(
-                            new java.io.InputStreamReader(conn.getInputStream(), "UTF-8")
-                        );
-                        StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            sb.append(line);
-                        }
-                        reader.close();
-                        conn.disconnect();
-                        conn = null;
-
-                        org.json.JSONObject json = new org.json.JSONObject(sb.toString());
-                        long vCode = json.optLong("latest_version_code", 0L);
-                        String vName = json.optString("latest_version_name", "").trim();
-                        String apkUrl = json.optString("download_url", "").trim();
-                        org.json.JSONArray notesArr = json.optJSONArray("changelog");
-                        com.getcapacitor.JSArray changelog = new com.getcapacitor.JSArray();
-                        if (notesArr != null) {
-                            for (int i = 0; i < notesArr.length(); i++) {
-                                String item = notesArr.optString(i, "").trim();
-                                if (!item.isEmpty()) changelog.put(item);
-                            }
-                        }
-
-                        if (vCode > 0 && !vName.isEmpty() && apkUrl.startsWith("https://")) {
-                            JSObject ret = new JSObject();
-                            ret.put("found", true);
-                            ret.put("versionCode", vCode);
-                            ret.put("versionName", vName);
-                            ret.put("apkUrl", apkUrl);
-                            ret.put("changelog", changelog);
-                            ret.put("tagName", "v" + vName + "+" + vCode);
-                            call.resolve(ret);
-                            return;
-                        }
-                    }
-                    break;
+                // 1. Primary: raw.githubusercontent.com/<owner>/<repo>/main/version.json
+                JSObject fromRaw = fetchVersionJson(BuildConfig.UPDATE_VERSION_URL);
+                if (fromRaw != null) {
+                    call.resolve(fromRaw);
+                    return;
                 }
 
-                if (conn != null) {
-                    conn.disconnect();
-                    conn = null;
+                // 2. Fallback: GitHub Release asset version.json
+                JSObject fromReleaseAsset = fetchVersionJson(BuildConfig.RELEASE_VERSION_URL);
+                if (fromReleaseAsset != null) {
+                    call.resolve(fromReleaseAsset);
+                    return;
                 }
 
-                // 2. Fallback: resolve /releases/latest redirect tag directly
-                URL latestUrl = new URL("https://github.com/diablsolo11/EL-MOSHAF/releases/latest");
+                // 3. Fallback: resolve /releases/latest redirect tag dynamically
+                URL latestUrl = new URL(BuildConfig.LATEST_RELEASE_PAGE_URL);
                 conn = (HttpURLConnection) latestUrl.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(7000);
                 conn.setReadTimeout(7000);
-                conn.setRequestProperty("User-Agent", "EL-MOSHAF-Updater/1.0");
+                conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
                 conn.connect();
 
                 String location = conn.getHeaderField("Location");
@@ -1254,9 +1427,14 @@ public class AppUpdaterPlugin extends Plugin {
 
                 String vName = m.group(1);
                 long vCode = Long.parseLong(m.group(2));
-                String apkUrl = "https://github.com/diablsolo11/EL-MOSHAF/releases/download/" + encodedTag + "/EL-MOSHAF-v" + vName + ".apk";
+                String repoSlug = BuildConfig.GITHUB_REPO;
+                String repoName = repoSlug.contains("/")
+                    ? repoSlug.substring(repoSlug.indexOf('/') + 1)
+                    : repoSlug;
+                String apkUrl = "https://github.com/" + repoSlug + "/releases/download/" + encodedTag + "/" + repoName + "-v" + vName + ".apk";
 
-                ret.put("found", true);
+                ret.put("found", vCode > BuildConfig.VERSION_CODE);
+                ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
                 ret.put("versionName", vName);
                 ret.put("versionCode", vCode);
                 ret.put("tagName", decodedTag);
@@ -1308,15 +1486,15 @@ public class AppUpdaterPlugin extends Plugin {
                 if (!updatesDir.exists()) {
                     updatesDir.mkdirs();
                 }
-                File tempFile = new File(updatesDir, "el-moshaf-update.apk.tmp");
-                File outFile = new File(updatesDir, "el-moshaf-update.apk");
+                File tempFile = new File(updatesDir, "app-update.apk.tmp");
+                File outFile = new File(updatesDir, "app-update.apk");
                 if (tempFile.exists()) tempFile.delete();
                 if (outFile.exists()) outFile.delete();
 
                 String currentUrl = rawUrl;
                 for (int hop = 0; hop < 8; hop++) {
                     URL url = new URL(currentUrl);
-                    String host = url.getHost() != null ? url.getHost().toLowerCase(java.util.Locale.US) : "";
+                    String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.US) : "";
                     if (!host.endsWith("github.com") && !host.endsWith("githubusercontent.com")) {
                         throw new SecurityException("Untrusted update download host: " + host);
                     }
@@ -1324,7 +1502,7 @@ public class AppUpdaterPlugin extends Plugin {
                     conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(15000);
                     conn.setReadTimeout(30000);
-                    conn.setRequestProperty("User-Agent", "EL-MOSHAF-Updater/1.0");
+                    conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
                     conn.connect();
 
                     int code = conn.getResponseCode();
@@ -1376,6 +1554,15 @@ public class AppUpdaterPlugin extends Plugin {
                     throw new RuntimeException("Failed to prepare downloaded APK");
                 }
                 emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                    JSObject ret = new JSObject();
+                    ret.put("started", false);
+                    ret.put("permissionRequired", true);
+                    call.resolve(ret);
+                    return;
+                }
 
                 Uri apkUri = FileProvider.getUriForFile(
                     ctx,
@@ -1472,14 +1659,76 @@ public class AppUpdaterPlugin extends Plugin {
     }
   }
 
+  if (!java.includes('WindowInsetsCompat')) {
+    const nativeSetup = [
+      '        try {',
+      '            android.view.Window win = getWindow();',
+      '            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);',
+      '            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false);',
+      '            int barColor = android.graphics.Color.parseColor("#093b2c");',
+      '            win.setStatusBarColor(barColor);',
+      '            win.setNavigationBarColor(barColor);',
+      '            androidx.core.view.WindowInsetsControllerCompat controller =',
+      '                androidx.core.view.WindowCompat.getInsetsController(win, win.getDecorView());',
+      '            if (controller != null) {',
+      '                controller.setAppearanceLightStatusBars(false);',
+      '                controller.setAppearanceLightNavigationBars(false);',
+      '            }',
+      '            android.view.View content = findViewById(android.R.id.content);',
+      '            if (content != null) {',
+      '                content.setBackgroundColor(barColor);',
+      '                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {',
+      '                    androidx.core.graphics.Insets insets = windowInsets.getInsets(',
+      '                        androidx.core.view.WindowInsetsCompat.Type.systemBars()',
+      '                        | androidx.core.view.WindowInsetsCompat.Type.displayCutout()',
+      '                        | androidx.core.view.WindowInsetsCompat.Type.ime()',
+      '                    );',
+      '                    v.setPadding(insets.left, insets.top, insets.right, insets.bottom);',
+      '                    return androidx.core.view.WindowInsetsCompat.CONSUMED;',
+      '                });',
+      '            }',
+      '        } catch (Exception ignored) {}',
+      '        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {',
+      '            @Override',
+      '            public void handleOnBackPressed() {',
+      '                if (bridge != null && bridge.getWebView() != null) {',
+      '                    bridge.getWebView().evaluateJavascript(',
+      '                        "(function(){return window.__handleAndroidBack ? window.__handleAndroidBack() : false;})()",',
+      '                        val -> {',
+      '                            if (!"true".equals(val)) {',
+      '                                moveTaskToBack(true);',
+      '                            }',
+      '                        }',
+      '                    );',
+      '                } else {',
+      '                    moveTaskToBack(true);',
+      '                }',
+      '            }',
+      '        });',
+    ].join('\n');
+
+    java = java.replace(/(super\.onCreate\s*\([^)]*\)\s*;)/, `$1\n${nativeSetup}`);
+  }
+
   if (!java.includes('setTextZoom(100)')) {
     const webViewSetup = [
       '        if (this.bridge != null && this.bridge.getWebView() != null) {',
       '            android.webkit.WebView wv = this.bridge.getWebView();',
-      '            wv.getSettings().setTextZoom(100);',
-      '            wv.getSettings().setGeolocationEnabled(true);',
+      '            android.webkit.WebSettings ws = wv.getSettings();',
+      '            ws.setTextZoom(100);',
+      '            ws.setSupportZoom(false);',
+      '            ws.setBuiltInZoomControls(false);',
+      '            ws.setDisplayZoomControls(false);',
+      '            ws.setDomStorageEnabled(true);',
+      '            ws.setDatabaseEnabled(true);',
+      '            ws.setGeolocationEnabled(true);',
+      '            ws.setMediaPlaybackRequiresUserGesture(false);',
+      '            if (!ws.getUserAgentString().contains("ElMoshafNative")) {',
+      '                ws.setUserAgentString(ws.getUserAgentString() + " ElMoshafNative/1");',
+      '            }',
       '            wv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);',
       '            wv.setBackgroundColor(android.graphics.Color.parseColor("#093b2c"));',
+      '            wv.evaluateJavascript("document.documentElement.dataset.nativeInsets=\'1\';", null);',
       '        }',
     ].join('\n');
 

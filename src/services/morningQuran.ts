@@ -5,6 +5,7 @@ export interface MorningReciterInfo {
   name: string;
   subtitle: string;
   mp3BaseUrl: string;
+  backupMp3BaseUrl: string;
 }
 
 export const MORNING_RECITERS: MorningReciterInfo[] = [
@@ -13,12 +14,14 @@ export const MORNING_RECITERS: MorningReciterInfo[] = [
     name: 'ياسر الدوسري',
     subtitle: 'تلاوة هادئة ومرتلة',
     mp3BaseUrl: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1',
+    backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/yasser_ad-dussary',
   },
   {
     id: 'ar.mahermuaiqly',
     name: 'ماهر المعيقلي',
     subtitle: 'تلاوة الحرم المكي',
     mp3BaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1',
+    backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/maher_256',
   },
 ];
 
@@ -92,10 +95,15 @@ export function getMorningReciter(id: MorningReciterId): MorningReciterInfo {
   return MORNING_RECITERS.find((r) => r.id === id) ?? MORNING_RECITERS[0];
 }
 
-export function getSurahStreamUrl(reciterId: MorningReciterId, surahNumber: number): string {
+export function getSurahStreamUrl(
+  reciterId: MorningReciterId,
+  surahNumber: number,
+  useBackupMirror: boolean = false,
+): string {
   const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber || 1)));
   const reciter = getMorningReciter(reciterId);
-  return `${reciter.mp3BaseUrl}/${String(safeSurah).padStart(3, '0')}.mp3`;
+  const base = useBackupMirror ? reciter.backupMp3BaseUrl : reciter.mp3BaseUrl;
+  return `${base}/${String(safeSurah).padStart(3, '0')}.mp3`;
 }
 
 export function getLocalDateKey(date: Date = new Date()): string {
@@ -264,6 +272,21 @@ class MorningQuranController {
     });
 
     el.addEventListener('error', () => {
+      const backupUrl = getSurahStreamUrl(this.state.reciterId, this.state.surahNumber, true);
+      if (el.src && el.src !== backupUrl) {
+        this.pendingSeekSec = this.state.positionMs / 1000;
+        el.src = backupUrl;
+        void el.play().catch(() => {
+          this.clearWebTimers();
+          this.update({
+            isPlaying: false,
+            isBuffering: false,
+            endsAtMs: null,
+            error: 'تعذر الاتصال بالصوت، تأكد من توفر الإنترنت',
+          });
+        });
+        return;
+      }
       this.clearWebTimers();
       this.update({
         isPlaying: false,
