@@ -190,9 +190,6 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
   if (!isNativeAppUpdaterAvailable()) {
     return null;
   }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return null;
-  }
 
   const installed = await getInstalledVersion();
 
@@ -201,8 +198,12 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
     return nativeFound;
   }
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return null;
+  }
+
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 7000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 10000);
 
   try {
     // Try raw main/version.json directly in JS as backup

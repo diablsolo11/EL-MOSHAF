@@ -481,7 +481,19 @@ export default function App() {
     }
   }, []);
 
-  // Check for post-update "What's New" notes & remote APK releases on launch and resume
+  const remoteUpdateRef = useRef<RemoteUpdateInfo | null>(null);
+  const updatePhaseRef = useRef<UpdateFlowPhase>('available');
+  const updateCheckInFlightRef = useRef(false);
+
+  useEffect(() => {
+    remoteUpdateRef.current = remoteUpdate;
+  }, [remoteUpdate]);
+
+  useEffect(() => {
+    updatePhaseRef.current = updatePhase;
+  }, [updatePhase]);
+
+  // Check for post-update "What's New" notes & remote APK releases immediately on launch, reconnect & resume
   useEffect(() => {
     let active = true;
 
@@ -489,42 +501,80 @@ export default function App() {
       if (active && info) setWhatsNew(info);
     });
 
-    const runUpdateCheck = () => {
+    const runUpdateCheck = (force = false) => {
+      if (!active || remoteUpdateRef.current || updateCheckInFlightRef.current) return;
       const now = Date.now();
-      if (now - lastUpdateCheckAtRef.current < 30_000) return;
+      if (!force && now - lastUpdateCheckAtRef.current < 2500) return;
       lastUpdateCheckAtRef.current = now;
-      void checkForAppUpdate().then((found) => {
-        if (active && found) {
-          setRemoteUpdate(found);
-        }
-      });
+      updateCheckInFlightRef.current = true;
+
+      void checkForAppUpdate()
+        .then((found) => {
+          if (active && found) {
+            setRemoteUpdate(found);
+            setSettingsOpen(false);
+            setIndexOpen(false);
+            setTafsirOpen(false);
+          }
+        })
+        .finally(() => {
+          updateCheckInFlightRef.current = false;
+        });
     };
 
-    runUpdateCheck();
+    runUpdateCheck(true);
+
+    // Quick cold-boot retry in case Wi-Fi / mobile data finished connecting right after launch
+    const bootRetryTimer = window.setTimeout(() => {
+      if (!document.hidden && !remoteUpdateRef.current) {
+        runUpdateCheck(true);
+      }
+    }, 4000);
+
+    // Periodic foreground check every 3 minutes so newly pushed releases appear without manual action
+    const periodicTimer = window.setInterval(() => {
+      if (!document.hidden && !remoteUpdateRef.current) {
+        runUpdateCheck(false);
+      }
+    }, 180_000);
 
     const handleResume = () => {
       if (document.hidden) return;
-      if (remoteUpdate && updatePhase === 'permission_needed') {
+      if (remoteUpdateRef.current && updatePhaseRef.current === 'permission_needed') {
+        const pendingTarget = remoteUpdateRef.current;
         void canInstallPackages().then((allowed) => {
           if (active && allowed) {
-            void startUpdateDownload(remoteUpdate);
+            void startUpdateDownload(pendingTarget);
           }
         });
         return;
       }
-      if (!remoteUpdate) {
-        runUpdateCheck();
+      if (!remoteUpdateRef.current) {
+        runUpdateCheck(false);
+      }
+    };
+
+    const handleOnline = () => {
+      if (!document.hidden && !remoteUpdateRef.current) {
+        runUpdateCheck(true);
       }
     };
 
     document.addEventListener('visibilitychange', handleResume);
+    document.addEventListener('resume', handleResume);
     window.addEventListener('focus', handleResume);
+    window.addEventListener('online', handleOnline);
+
     return () => {
       active = false;
+      window.clearTimeout(bootRetryTimer);
+      window.clearInterval(periodicTimer);
       document.removeEventListener('visibilitychange', handleResume);
+      document.removeEventListener('resume', handleResume);
       window.removeEventListener('focus', handleResume);
+      window.removeEventListener('online', handleOnline);
     };
-  }, [remoteUpdate, updatePhase, startUpdateDownload]);
+  }, [startUpdateDownload]);
 
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));
@@ -744,14 +794,14 @@ export default function App() {
   const handleManualUpdateCheck = useCallback(async (): Promise<
     'found' | 'up_to_date' | 'offline'
   > => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return 'offline';
-    }
     const found = await checkForAppUpdate();
     if (found) {
       setRemoteUpdate(found);
       setSettingsOpen(false);
       return 'found';
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'offline';
     }
     return 'up_to_date';
   }, []);
@@ -1026,7 +1076,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {!showSplash && (
+      {!showSplash && !remoteUpdate && (
         <RemindersPrompt
           isOpen={showRemindersPrompt}
           onAccept={handleAcceptReminders}

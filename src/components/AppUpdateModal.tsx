@@ -223,6 +223,9 @@ export function AppUpdateModal({
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               اكتمل التحميل! إذا لم تظهر نافذة التثبيت تلقائياً أو أُلغيت، اضغط على الزر أدناه لإكمال التحديث.
             </p>
+            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              ملاحظة: إذا ظهر فحص Google Play Protect فهذا إجراء تلقائي من أندرويد عند التحديث من خارج المتجر؛ انتظر انتهاءه أو اختر «مزيد من التفاصيل ← التثبيت على أي حال».
+            </p>
             <button
               type="button"
               onClick={onStartUpdate}

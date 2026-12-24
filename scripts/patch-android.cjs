@@ -57,6 +57,7 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.ACCESS_COARSE_LOCATION',
     'android.permission.ACCESS_FINE_LOCATION',
     'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION',
   ];
   const missing = perms
     .filter((perm) => !xml.includes(perm))
@@ -92,6 +93,15 @@ if (fs.existsSync(manifestPath)) {
       '        </receiver>',
     ].join('\n');
     xml = xml.replace('</application>', `${components}\n    </application>`);
+  }
+
+  if (!xml.includes('UpdateInstallReceiver')) {
+    const updaterReceiverBlock = [
+      '        <receiver',
+      '            android:name=".UpdateInstallReceiver"',
+      '            android:exported="false" />',
+    ].join('\n');
+    xml = xml.replace('</application>', `${updaterReceiverBlock}\n    </application>`);
   }
 
   if (!xml.includes('androidx.core.content.FileProvider')) {
@@ -1241,13 +1251,72 @@ public class MorningQuranPlugin extends Plugin {
     'utf8',
   );
 
-  // 7d. Generate AppUpdaterPlugin.java (Checks raw main/version.json -> compares latest_version_code vs BuildConfig.VERSION_CODE -> Cache APK + Progress + FileProvider install)
+  // 7d. Generate UpdateInstallReceiver.java (Handles PackageInstaller commit callbacks & safe fallback)
+  fs.writeFileSync(
+    path.join(pkgDir, 'UpdateInstallReceiver.java'),
+    `package ${pkgName};
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.os.Build;
+import java.io.File;
+
+public class UpdateInstallReceiver extends BroadcastReceiver {
+    @SuppressWarnings("deprecation")
+    private static Intent extractConfirmIntent(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+        }
+        return intent.getParcelableExtra(Intent.EXTRA_INTENT);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirmIntent = extractConfirmIntent(intent);
+            if (confirmIntent != null) {
+                confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    context.startActivity(confirmIntent);
+                } catch (Exception ignored) {
+                }
+            }
+            return;
+        }
+
+        File outFile = new File(new File(context.getCacheDir(), "updates"), "app-update.apk");
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            if (outFile.exists()) outFile.delete();
+            return;
+        }
+
+        if (status == PackageInstaller.STATUS_FAILURE
+            || status == PackageInstaller.STATUS_FAILURE_BLOCKED
+            || status == PackageInstaller.STATUS_FAILURE_INVALID) {
+            if (outFile.exists()) {
+                AppUpdaterPlugin.launchLegacyApkInstaller(context, outFile);
+            }
+        }
+    }
+}
+`,
+    'utf8',
+  );
+
+  // 7e. Generate AppUpdaterPlugin.java (Checks raw main/version.json + Release fallback -> PackageInstaller Session + FileProvider fallback)
   fs.writeFileSync(
     path.join(pkgDir, 'AppUpdaterPlugin.java'),
     `package ${pkgName};
 
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -1261,9 +1330,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Locale;
@@ -1295,9 +1366,10 @@ public class AppUpdaterPlugin extends Plugin {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setUseCaches(false);
-                conn.setConnectTimeout(7000);
-                conn.setReadTimeout(7000);
-                conn.setRequestProperty("Cache-Control", "no-cache");
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+                conn.setRequestProperty("Pragma", "no-cache");
                 conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
                 conn.connect();
 
@@ -1379,24 +1451,26 @@ public class AppUpdaterPlugin extends Plugin {
             try {
                 // 1. Primary: raw.githubusercontent.com/<owner>/<repo>/main/version.json
                 JSObject fromRaw = fetchVersionJson(BuildConfig.UPDATE_VERSION_URL);
-                if (fromRaw != null) {
+                if (fromRaw != null && fromRaw.optBoolean("found", false)) {
                     call.resolve(fromRaw);
                     return;
                 }
 
-                // 2. Fallback: GitHub Release asset version.json
+                // 2. Fallback: GitHub Release asset version.json (bypasses raw CDN lag)
                 JSObject fromReleaseAsset = fetchVersionJson(BuildConfig.RELEASE_VERSION_URL);
-                if (fromReleaseAsset != null) {
+                if (fromReleaseAsset != null && fromReleaseAsset.optBoolean("found", false)) {
                     call.resolve(fromReleaseAsset);
                     return;
                 }
 
-                // 3. Fallback: resolve /releases/latest redirect tag dynamically
+                // 3. Fallback: resolve /releases/latest redirect tag dynamically (no API rate limit)
                 URL latestUrl = new URL(BuildConfig.LATEST_RELEASE_PAGE_URL);
                 conn = (HttpURLConnection) latestUrl.openConnection();
                 conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(7000);
-                conn.setReadTimeout(7000);
+                conn.setUseCaches(false);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
                 conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
                 conn.connect();
 
@@ -1406,8 +1480,7 @@ public class AppUpdaterPlugin extends Plugin {
 
                 JSObject ret = new JSObject();
                 if (location == null || !location.contains("/releases/tag/")) {
-                    ret.put("found", false);
-                    call.resolve(ret);
+                    call.resolve(fromReleaseAsset != null ? fromReleaseAsset : (fromRaw != null ? fromRaw : ret.put("found", false)));
                     return;
                 }
 
@@ -1420,8 +1493,7 @@ public class AppUpdaterPlugin extends Plugin {
 
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("^v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
                 if (!m.matches()) {
-                    ret.put("found", false);
-                    call.resolve(ret);
+                    call.resolve(fromReleaseAsset != null ? fromReleaseAsset : (fromRaw != null ? fromRaw : ret.put("found", false)));
                     return;
                 }
 
@@ -1433,13 +1505,23 @@ public class AppUpdaterPlugin extends Plugin {
                     : repoSlug;
                 String apkUrl = "https://github.com/" + repoSlug + "/releases/download/" + encodedTag + "/" + repoName + "-v" + vName + ".apk";
 
-                ret.put("found", vCode > BuildConfig.VERSION_CODE);
-                ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
-                ret.put("versionName", vName);
-                ret.put("versionCode", vCode);
-                ret.put("tagName", decodedTag);
-                ret.put("apkUrl", apkUrl);
-                call.resolve(ret);
+                boolean tagFound = vCode > BuildConfig.VERSION_CODE;
+                if (tagFound) {
+                    ret.put("found", true);
+                    ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
+                    ret.put("versionName", vName);
+                    ret.put("versionCode", vCode);
+                    ret.put("tagName", decodedTag);
+                    ret.put("apkUrl", apkUrl);
+                    call.resolve(ret);
+                } else if (fromReleaseAsset != null) {
+                    call.resolve(fromReleaseAsset);
+                } else if (fromRaw != null) {
+                    call.resolve(fromRaw);
+                } else {
+                    ret.put("found", false);
+                    call.resolve(ret);
+                }
             } catch (Exception e) {
                 JSObject ret = new JSObject();
                 ret.put("found", false);
@@ -1564,25 +1646,7 @@ public class AppUpdaterPlugin extends Plugin {
                     return;
                 }
 
-                Uri apkUri = FileProvider.getUriForFile(
-                    ctx,
-                    ctx.getPackageName() + ".fileprovider",
-                    outFile
-                );
-                Intent installIntent = new Intent(Intent.ACTION_VIEW);
-                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                if (getActivity() != null) {
-                    getActivity().runOnUiThread(() -> {
-                        try {
-                            getActivity().startActivity(installIntent);
-                        } catch (Exception ignored) {
-                            ctx.startActivity(installIntent);
-                        }
-                    });
-                } else {
-                    ctx.startActivity(installIntent);
-                }
+                installViaPackageInstallerOrFallback(ctx, outFile);
 
                 JSObject ret = new JSObject();
                 ret.put("started", true);
@@ -1595,6 +1659,82 @@ public class AppUpdaterPlugin extends Plugin {
                 }
             }
         });
+    }
+
+    private void installViaPackageInstallerOrFallback(Context ctx, File outFile) {
+        PackageInstaller.Session session = null;
+        try {
+            PackageInstaller packageInstaller = ctx.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            );
+            params.setAppPackageName(ctx.getPackageName());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                params.setInstallReason(PackageManager.INSTALL_REASON_USER);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                params.setRequestUpdateOwnership(true);
+            }
+
+            int sessionId = packageInstaller.createSession(params);
+            session = packageInstaller.openSession(sessionId);
+            long sizeBytes = outFile.length();
+
+            try (InputStream in = new FileInputStream(outFile);
+                 OutputStream out = session.openWrite("elmoshaf_update", 0, sizeBytes)) {
+                byte[] buffer = new byte[32768];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, n);
+                }
+                session.fsync(out);
+            }
+
+            Intent callbackIntent = new Intent(ctx, UpdateInstallReceiver.class);
+            callbackIntent.setAction(ctx.getPackageName() + ".ACTION_INSTALL_COMMIT");
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_MUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, sessionId, callbackIntent, flags);
+            session.commit(pi.getIntentSender());
+            session.close();
+            session = null;
+        } catch (Throwable t) {
+            if (session != null) {
+                try {
+                    session.abandon();
+                } catch (Exception ignored) {
+                }
+                try {
+                    session.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> launchLegacyApkInstaller(ctx, outFile));
+            } else {
+                launchLegacyApkInstaller(ctx, outFile);
+            }
+        }
+    }
+
+    public static void launchLegacyApkInstaller(Context ctx, File outFile) {
+        try {
+            Uri apkUri = FileProvider.getUriForFile(
+                ctx,
+                ctx.getPackageName() + ".fileprovider",
+                outFile
+            );
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            ctx.startActivity(installIntent);
+        } catch (Exception ignored) {
+        }
     }
 
     private void emitProgress(long downloadedBytes, long totalBytes) {
