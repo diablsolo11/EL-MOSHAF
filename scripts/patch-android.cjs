@@ -1134,6 +1134,62 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkLatestRelease(PluginCall call) {
+        DOWNLOAD_EXECUTOR.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL latestUrl = new URL("https://github.com/diablsolo11/EL-MOSHAF/releases/latest");
+                conn = (HttpURLConnection) latestUrl.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(7000);
+                conn.setRequestProperty("User-Agent", "EL-MOSHAF-Updater/1.0");
+                conn.connect();
+
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                conn = null;
+
+                JSObject ret = new JSObject();
+                if (location == null || !location.contains("/releases/tag/")) {
+                    ret.put("found", false);
+                    call.resolve(ret);
+                    return;
+                }
+
+                String encodedTag = location.substring(location.lastIndexOf("/releases/tag/") + "/releases/tag/".length());
+                int qIdx = encodedTag.indexOf('?');
+                if (qIdx != -1) encodedTag = encodedTag.substring(0, qIdx);
+                String decodedTag = java.net.URLDecoder.decode(encodedTag, "UTF-8").trim();
+
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
+                if (!m.matches()) {
+                    ret.put("found", false);
+                    call.resolve(ret);
+                    return;
+                }
+
+                String vName = m.group(1);
+                long vCode = Long.parseLong(m.group(2));
+                String apkUrl = "https://github.com/diablsolo11/EL-MOSHAF/releases/download/" + encodedTag + "/EL-MOSHAF-v" + vName + ".apk";
+
+                ret.put("found", true);
+                ret.put("versionName", vName);
+                ret.put("versionCode", vCode);
+                ret.put("tagName", decodedTag);
+                ret.put("apkUrl", apkUrl);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("found", false);
+                call.resolve(ret);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    @PluginMethod
     public void canInstallPackages(PluginCall call) {
         boolean allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
             || getContext().getPackageManager().canRequestPackageInstalls();

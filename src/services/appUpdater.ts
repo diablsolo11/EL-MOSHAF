@@ -6,11 +6,12 @@ const GITHUB_LATEST_RELEASE_API =
 const LAST_SEEN_VERSION_CODE_KEY = 'mushaf_last_seen_version_code_v1';
 const PENDING_UPDATE_NOTES_KEY = 'mushaf_pending_update_notes_v1';
 
-// Pre-existing user storage keys from v1.0.0 so upgrading users see "What's New" while fresh installs do not
+// Pre-existing user interaction keys so upgrading users see "What's New" while fresh installs do not
 const EXISTING_USER_KEYS = [
-  'mushaf_last_read_v1',
-  'mushaf_settings_v1',
   'mushaf_reminders_prompt_seen_v1',
+  'mushaf_read_pages_v1',
+  'mushaf_saved_bookmark_v1',
+  'mushaf_morning_quran_v1',
 ];
 
 export interface InstalledVersionInfo {
@@ -46,6 +47,13 @@ interface PendingNotesRecord {
 
 interface NativeAppUpdaterPlugin {
   getAppInfo(): Promise<{ versionCode: number; versionName: string }>;
+  checkLatestRelease?: () => Promise<{
+    found: boolean;
+    versionCode?: number;
+    versionName?: string;
+    apkUrl?: string;
+    tagName?: string;
+  }>;
   canInstallPackages(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
   downloadAndInstall(options: { url: string }): Promise<{ started: boolean }>;
@@ -118,8 +126,31 @@ function parseTagVersion(tagName: unknown): { versionName: string; versionCode: 
   return { versionName, versionCode };
 }
 
+async function checkLatestReleaseViaNative(
+  installedCode: number,
+): Promise<RemoteUpdateInfo | null> {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.checkLatestRelease !== 'function') return null;
+  try {
+    const res = await plugin.checkLatestRelease();
+    if (!res?.found || !res.apkUrl || !res.versionName) return null;
+    const vCode = Number(res.versionCode);
+    if (!Number.isFinite(vCode) || vCode <= installedCode) return null;
+    return {
+      versionCode: vCode,
+      versionName: res.versionName,
+      apkUrl: res.apkUrl,
+      notes: [],
+      tagName: res.tagName ?? `v${res.versionName}+${vCode}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Checks GitHub Releases (latest published release with signed APK attached).
+ * Falls back to native redirect resolution when GitHub REST API is rate-limited.
  * Returns null silently when offline, on web, or when already up to date.
  */
 export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
@@ -141,7 +172,9 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       cache: 'no-store',
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return await checkLatestReleaseViaNative(installed.versionCode);
+    }
 
     const release = (await res.json()) as {
       draft?: boolean;
@@ -176,7 +209,7 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       tagName: release.tag_name ?? `v${parsedTag.versionName}+${parsedTag.versionCode}`,
     };
   } catch {
-    return null;
+    return await checkLatestReleaseViaNative(installed.versionCode);
   } finally {
     window.clearTimeout(timeoutId);
   }
