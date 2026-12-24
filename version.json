@@ -1,18 +1,16 @@
 {
-  "latest_version_code": 14,
-  "latest_version_name": "1.1.12",
+  "latest_version_code": 15,
+  "latest_version_name": "1.1.13",
   "min_native_version_code": 14,
   "vendor_asset": "assets/vendor-D3J3n9xW.js",
-  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-v1.1.12.apk",
-  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-patch-v1.1.12.zip",
-  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-delta-v1.1.12.zip",
-  "apk_size_bytes": 7383168,
-  "patch_size_bytes": 137990,
-  "delta_size_bytes": 53484,
+  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-v1.1.13.apk",
+  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-patch-v1.1.13.zip",
+  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-delta-v1.1.13.zip",
+  "apk_size_bytes": 7383154,
+  "patch_size_bytes": 138017,
+  "delta_size_bytes": 53511,
   "changelog": [
-    "ترقية مشغل التلاوة في الخلفية إلى محرك ExoPlayer لبدء القراءة فورياً خلال أقل من ثانية",
-    "الاستئناف المباشر من موضع التوقف في السور الطويلة دون إعادة تحميل بداية الملف",
-    "تحويل تلقائي سريع للخادم الاحتياطي خلال 7 ثوانٍ فقط في حال بطء الاتصال",
-    "إصلاح تحديث حالة «جارٍ التحميل» لتطابق بدء الصوت الفعلي بدقة"
+    "إصلاح ترتيب عرض حجم التحميل ونسبة التقدم في نافذة التحديث باللغة العربية",
+    "توضيح سبب حجم التحديث الكامل عند ترقية المحرك الداخلي مقارنة بالتحديثات الخفيفة (~52 KB)"
   ]
 }
