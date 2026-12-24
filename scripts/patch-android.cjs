@@ -496,6 +496,13 @@ if (fs.existsSync(gradlePath)) {
     );
   }
 
+  if (!gradle.includes('androidx.media3:media3-exoplayer:') && /dependencies\s*\{/.test(gradle)) {
+    gradle = gradle.replace(
+      /(dependencies\s*\{)/,
+      `$1\n    implementation 'androidx.media3:media3-exoplayer:1.4.1'`,
+    );
+  }
+
   if (!gradle.includes('RELEASE_STORE_FILE')) {
     gradle += `
 // Release signing configured strictly from CI environment variables
@@ -545,7 +552,7 @@ if (mainActivityPath) {
   const pkgMatch = java.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
   const pkgName = pkgMatch ? pkgMatch[1] : 'com.redfox.elmoshaf';
 
-  // 7a. Generate MorningQuranService.java (Rich MediaSessionCompat / MediaStyle lockscreen & shade player + backup CDN + API 26+ AudioFocus)
+  // 7a. Generate MorningQuranService.java (Ultra-fast ExoPlayer streaming + MediaStyle single pause/play card + direct HTTP Range resume)
   fs.writeFileSync(
     path.join(pkgDir, 'MorningQuranService.java'),
     `package ${pkgName};
@@ -567,10 +574,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -579,13 +583,21 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import androidx.media.session.MediaButtonReceiver;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 public class MorningQuranService extends Service {
     public static final String ACTION_PLAY = "${pkgName}.MORNING_QURAN_PLAY";
@@ -629,16 +641,14 @@ public class MorningQuranService extends Service {
     private static volatile String activeReciter = "ar.yasserdosari";
     private static volatile boolean ignoreRingerMode = false;
     private static volatile MorningQuranService activeInstance = null;
+    private static volatile Bitmap cachedArtwork = null;
 
-    private MediaPlayer player;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
+    private ExoPlayer exoPlayer;
     private MediaSessionCompat mediaSession;
-    private Bitmap cachedArtwork;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private int pendingSeekMs = 0;
     private int streamAttempt = 0;
     private boolean ringerReceiverRegistered = false;
+    private boolean metadataHasDuration = false;
 
     private final Runnable timerStopRunnable = () -> {
         saveProgressNow();
@@ -665,7 +675,7 @@ public class MorningQuranService extends Service {
                 stopPlaybackAndService();
                 return;
             }
-            if (player != null && playing) {
+            if (exoPlayer != null && playing) {
                 saveProgressNow();
                 updateMediaSessionState();
                 handler.postDelayed(this, 4000L);
@@ -676,11 +686,6 @@ public class MorningQuranService extends Service {
     private final BroadcastReceiver ringerReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            String action = intent != null ? intent.getAction() : null;
-            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(action)) {
-                pausePlayback();
-                return;
-            }
             if (!ignoreRingerMode && !isNormalRingerMode(context)) {
                 saveProgressNow();
                 stopPlaybackAndService();
@@ -688,19 +693,71 @@ public class MorningQuranService extends Service {
         }
     };
 
-    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+    private final Player.Listener playerListener = new Player.Listener() {
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            if (playbackState == Player.STATE_BUFFERING) {
+                buffering = true;
+                updateMediaSessionState();
+            } else if (playbackState == Player.STATE_READY) {
+                handler.removeCallbacks(prepareTimeoutRunnable);
+                if (!ignoreRingerMode && !isNormalRingerMode(MorningQuranService.this)) {
+                    stopPlaybackAndService();
+                    return;
+                }
+                if (exoPlayer != null) {
+                    long dur = exoPlayer.getDuration();
+                    if (dur > 0 && dur != C.TIME_UNSET) {
+                        activeDurationMs = (int) dur;
+                        if (!metadataHasDuration) {
+                            metadataHasDuration = true;
+                            updateMediaSessionMetadata();
+                        }
+                    }
+                    buffering = false;
+                    boolean actuallyPlaying = exoPlayer.getPlayWhenReady() && !paused;
+                    playing = actuallyPlaying;
+                    updateMediaSessionState();
+                    refreshNotification();
+                    handler.removeCallbacks(progressTickRunnable);
+                    if (actuallyPlaying) {
+                        handler.postDelayed(progressTickRunnable, 4000L);
+                    }
+                }
+            } else if (playbackState == Player.STATE_ENDED) {
+                handler.removeCallbacks(prepareTimeoutRunnable);
+                handler.removeCallbacks(progressTickRunnable);
+                int nextSurah = activeSurah >= 114 ? 1 : activeSurah + 1;
+                persistResume(MorningQuranService.this, nextSurah, 0);
+                if (isNetworkAvailable(MorningQuranService.this) && (ignoreRingerMode || isNormalRingerMode(MorningQuranService.this))) {
+                    beginStreaming(activeReciter, nextSurah, 0, false);
+                } else {
+                    stopPlaybackAndService();
+                }
+            }
+        }
+
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            if (paused && !isPlaying) return;
+            playing = isPlaying;
+            if (isPlaying) {
+                buffering = false;
+                handler.removeCallbacks(prepareTimeoutRunnable);
+                updateMediaSessionState();
+                refreshNotification();
+            }
+        }
+
+        @Override
+        public void onPlayerError(PlaybackException error) {
+            handler.removeCallbacks(prepareTimeoutRunnable);
+            if (streamAttempt == 0 && isNetworkAvailable(MorningQuranService.this)) {
+                beginStreaming(activeReciter, activeSurah, activePositionMs, true);
+                return;
+            }
             saveProgressNow();
             stopPlaybackAndService();
-        } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null && player.isPlaying()) {
-            pausePlayback();
-        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN && player != null && !player.isPlaying() && paused) {
-            if (ignoreRingerMode || isNormalRingerMode(this)) {
-                resumePlayback();
-            } else {
-                saveProgressNow();
-                stopPlaybackAndService();
-            }
         }
     };
 
@@ -814,12 +871,22 @@ public class MorningQuranService extends Service {
     public void onCreate() {
         super.onCreate();
         activeInstance = this;
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         ensureChannel();
         initMediaSession();
+        ensureExoPlayer();
+        if (cachedArtwork == null || cachedArtwork.isRecycled()) {
+            new Thread(() -> {
+                Bitmap art = buildMushafArtworkBitmap();
+                if (art != null) {
+                    handler.post(() -> {
+                        updateMediaSessionMetadata();
+                        refreshNotification();
+                    });
+                }
+            }).start();
+        }
         IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
         filter.addAction("android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION");
-        filter.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         }
@@ -829,6 +896,40 @@ public class MorningQuranService extends Service {
             registerReceiver(ringerReceiver, filter);
         }
         ringerReceiverRegistered = true;
+    }
+
+    private ExoPlayer ensureExoPlayer() {
+        if (exoPlayer != null) return exoPlayer;
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                8_000,   // minBufferMs
+                30_000,  // maxBufferMs
+                400,     // bufferForPlaybackMs (instant start ~0.4s!)
+                1_200    // bufferForPlaybackAfterRebufferMs
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build();
+
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(6_000)
+            .setReadTimeoutMs(10_000)
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent("ElMoshaf/1.1");
+
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build();
+
+        exoPlayer = new ExoPlayer.Builder(this)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build();
+        exoPlayer.addListener(playerListener);
+        return exoPlayer;
     }
 
     private void initMediaSession() {
@@ -846,11 +947,11 @@ public class MorningQuranService extends Service {
 
             @Override
             public void onSeekTo(long pos) {
-                int target = (int) Math.max(0L, pos);
-                activePositionMs = target;
-                if (player != null) {
+                long target = Math.max(0L, pos);
+                activePositionMs = (int) target;
+                if (exoPlayer != null) {
                     try {
-                        player.seekTo(target);
+                        exoPlayer.seekTo(target);
                     } catch (Exception ignored) {
                     }
                 }
@@ -867,9 +968,10 @@ public class MorningQuranService extends Service {
         mediaSession.setActive(true);
     }
 
-    private Bitmap getMushafArtworkBitmap() {
-        if (cachedArtwork != null && !cachedArtwork.isRecycled()) {
-            return cachedArtwork;
+    private Bitmap buildMushafArtworkBitmap() {
+        Bitmap existing = cachedArtwork;
+        if (existing != null && !existing.isRecycled()) {
+            return existing;
         }
         try {
             int size = 512;
@@ -916,8 +1018,8 @@ public class MorningQuranService extends Service {
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, surahTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, artist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, activeDurationMs > 0 ? activeDurationMs : -1L);
-        Bitmap art = getMushafArtworkBitmap();
-        if (art != null) {
+        Bitmap art = cachedArtwork;
+        if (art != null && !art.isRecycled()) {
             mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art);
             mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art);
         }
@@ -942,10 +1044,10 @@ public class MorningQuranService extends Service {
             speed = 0f;
         }
 
-        int pos = activePositionMs;
-        if (player != null) {
+        long pos = activePositionMs;
+        if (exoPlayer != null) {
             try {
-                int cur = player.getCurrentPosition();
+                long cur = exoPlayer.getCurrentPosition();
                 if (cur >= 0) pos = cur;
             } catch (Exception ignored) {
             }
@@ -991,9 +1093,9 @@ public class MorningQuranService extends Service {
     }
 
     private void pausePlayback() {
-        if (player != null) {
+        if (exoPlayer != null) {
             try {
-                if (player.isPlaying()) player.pause();
+                exoPlayer.pause();
             } catch (Exception ignored) {
             }
         }
@@ -1011,17 +1113,12 @@ public class MorningQuranService extends Service {
             stopPlaybackAndService();
             return;
         }
-        if (player != null && paused) {
+        if (exoPlayer != null && paused && exoPlayer.getMediaItemCount() > 0) {
             try {
-                AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build();
-                requestAudioFocusCompat(attrs);
-                player.start();
                 paused = false;
-                playing = true;
-                buffering = false;
+                exoPlayer.play();
+                playing = exoPlayer.isPlaying();
+                buffering = exoPlayer.getPlaybackState() == Player.STATE_BUFFERING;
                 updateMediaSessionState();
                 refreshNotification();
                 handler.removeCallbacks(progressTickRunnable);
@@ -1038,6 +1135,7 @@ public class MorningQuranService extends Service {
         int safe = Math.max(1, Math.min(114, targetSurah));
         paused = false;
         activeDurationMs = 0;
+        metadataHasDuration = false;
         persistResume(this, safe, 0);
         if (isNetworkAvailable(this) && (ignoreRingerMode || isNormalRingerMode(this))) {
             beginStreaming(activeReciter, safe, 0, false);
@@ -1103,11 +1201,13 @@ public class MorningQuranService extends Service {
 
         paused = false;
         activeDurationMs = 0;
+        metadataHasDuration = false;
         activePositionMs = seekMs;
+        buffering = true;
+        playing = false;
+
         updateMediaSessionMetadata();
         updateMediaSessionState();
-
-        // Always satisfy startForeground before any early stop on Android 8+
         startInForeground(buildNotification());
 
         if (!isNetworkAvailable(this) || (!ignoreRingerMode && !isNormalRingerMode(this))) {
@@ -1128,11 +1228,11 @@ public class MorningQuranService extends Service {
     }
 
     private void saveProgressNow() {
-        if (player != null) {
+        if (exoPlayer != null) {
             try {
-                int pos = player.getCurrentPosition();
+                long pos = exoPlayer.getCurrentPosition();
                 if (pos > 0) {
-                    activePositionMs = pos;
+                    activePositionMs = (int) pos;
                 }
             } catch (Exception ignored) {
             }
@@ -1193,17 +1293,17 @@ public class MorningQuranService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        PendingIntent togglePi = makeActionPendingIntent(paused || !playing ? ACTION_RESUME : ACTION_PAUSE, 12);
+        PendingIntent togglePi = makeActionPendingIntent(paused || (!playing && !buffering) ? ACTION_RESUME : ACTION_PAUSE, 12);
         PendingIntent stopPi = makeActionPendingIntent(ACTION_STOP, 14);
 
         int statIcon = resolveDrawable("ic_stat_elmoshaf", getApplicationInfo().icon);
-        int toggleIcon = paused || !playing
+        int toggleIcon = paused || (!playing && !buffering)
             ? resolveDrawable("ic_media_play", android.R.drawable.ic_media_play)
             : resolveDrawable("ic_media_pause", android.R.drawable.ic_media_pause);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(statIcon)
-            .setLargeIcon(getMushafArtworkBitmap())
+            .setLargeIcon(cachedArtwork)
             .setContentTitle(surahTitle)
             .setContentText("الشيخ " + reciterLabel)
             .setSubText("المصحف الشريف")
@@ -1216,7 +1316,7 @@ public class MorningQuranService extends Service {
             .setOngoing(playing && !paused)
             .setContentIntent(contentPi)
             .setDeleteIntent(stopPi)
-            .addAction(toggleIcon, paused || !playing ? "تشغيل" : "إيقاف", togglePi);
+            .addAction(toggleIcon, paused || (!playing && !buffering) ? "تشغيل" : "إيقاف", togglePi);
 
         if (mediaSession != null) {
             builder.setStyle(
@@ -1249,33 +1349,7 @@ public class MorningQuranService extends Service {
         return primaryBase + padded + ".mp3";
     }
 
-    private void requestAudioFocusCompat(AudioAttributes attrs) {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (audioFocusRequest == null) {
-                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attrs)
-                    .setWillPauseWhenDucked(true)
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build();
-            }
-            audioManager.requestAudioFocus(audioFocusRequest);
-        } else {
-            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-        }
-    }
-
-    private void abandonAudioFocusCompat() {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-            audioManager.abandonAudioFocusRequest(audioFocusRequest);
-        } else {
-            audioManager.abandonAudioFocus(focusListener);
-        }
-    }
-
     private void beginStreaming(String reciter, int surah, int seekMs, boolean isRetry) {
-        releasePlayer();
         handler.removeCallbacks(progressTickRunnable);
         handler.removeCallbacks(prepareTimeoutRunnable);
         buffering = true;
@@ -1284,74 +1358,23 @@ public class MorningQuranService extends Service {
         activeSurah = surah;
         activePositionMs = Math.max(0, seekMs);
         activeDurationMs = 0;
+        metadataHasDuration = false;
         streamAttempt = isRetry ? 1 : 0;
-        pendingSeekMs = activePositionMs;
-
-        updateMediaSessionMetadata();
-        updateMediaSessionState();
-        refreshNotification();
 
         if ((!ignoreRingerMode && !isNormalRingerMode(this)) || !isNetworkAvailable(this)) {
             stopPlaybackAndService();
             return;
         }
 
-        AudioAttributes attrs = new AudioAttributes.Builder()
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .build();
-        requestAudioFocusCompat(attrs);
-
         try {
-            player = new MediaPlayer();
-            player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            player.setAudioAttributes(attrs);
-            player.setDataSource(buildStreamUrl(reciter, surah, isRetry));
-            handler.postDelayed(prepareTimeoutRunnable, 25_000L);
-
-            player.setOnPreparedListener(mp -> {
-                handler.removeCallbacks(prepareTimeoutRunnable);
-                if (!ignoreRingerMode && !isNormalRingerMode(this)) {
-                    stopPlaybackAndService();
-                    return;
-                }
-                int dur = mp.getDuration();
-                activeDurationMs = Math.max(0, dur);
-                if (pendingSeekMs > 1500 && dur > pendingSeekMs + 1000) {
-                    mp.seekTo(pendingSeekMs);
-                    activePositionMs = pendingSeekMs;
-                }
-                pendingSeekMs = 0;
-                buffering = false;
-                paused = false;
-                playing = true;
-                mp.start();
-                updateMediaSessionMetadata();
-                updateMediaSessionState();
-                refreshNotification();
-                handler.postDelayed(progressTickRunnable, 4000L);
-            });
-            player.setOnCompletionListener(mp -> {
-                handler.removeCallbacks(prepareTimeoutRunnable);
-                int nextSurah = activeSurah >= 114 ? 1 : activeSurah + 1;
-                persistResume(this, nextSurah, 0);
-                if (isNetworkAvailable(this) && (ignoreRingerMode || isNormalRingerMode(this))) {
-                    beginStreaming(activeReciter, nextSurah, 0, false);
-                } else {
-                    stopPlaybackAndService();
-                }
-            });
-            player.setOnErrorListener((mp, what, extra) -> {
-                handler.removeCallbacks(prepareTimeoutRunnable);
-                if (streamAttempt == 0 && isNetworkAvailable(this)) {
-                    beginStreaming(activeReciter, activeSurah, activePositionMs, true);
-                    return true;
-                }
-                saveProgressNow();
-                stopPlaybackAndService();
-                return true;
-            });
-            player.prepareAsync();
+            ExoPlayer p = ensureExoPlayer();
+            long startPos = seekMs > 1500 ? seekMs : 0L;
+            String url = buildStreamUrl(reciter, surah, isRetry);
+            p.setMediaItem(MediaItem.fromUri(url), startPos);
+            p.prepare();
+            p.play();
+            // Switch quickly to BunnyCDN backup if primary mirror stalls (>7s)
+            handler.postDelayed(prepareTimeoutRunnable, 7_000L);
         } catch (Exception e) {
             handler.removeCallbacks(prepareTimeoutRunnable);
             if (streamAttempt == 0 && isNetworkAvailable(this)) {
@@ -1363,16 +1386,14 @@ public class MorningQuranService extends Service {
     }
 
     private void releasePlayer() {
-        if (player != null) {
+        if (exoPlayer != null) {
             try {
-                if (player.isPlaying()) player.stop();
+                exoPlayer.removeListener(playerListener);
+                exoPlayer.stop();
+                exoPlayer.release();
             } catch (Exception ignored) {
             }
-            try {
-                player.release();
-            } catch (Exception ignored) {
-            }
-            player = null;
+            exoPlayer = null;
         }
     }
 
@@ -1384,8 +1405,13 @@ public class MorningQuranService extends Service {
         paused = false;
         buffering = false;
         activeEndsAtMs = 0L;
-        releasePlayer();
-        abandonAudioFocusCompat();
+        if (exoPlayer != null) {
+            try {
+                exoPlayer.stop();
+                exoPlayer.clearMediaItems();
+            } catch (Exception ignored) {
+            }
+        }
         updateMediaSessionState();
         stopForeground(true);
         stopSelf();
@@ -1412,7 +1438,6 @@ public class MorningQuranService extends Service {
         buffering = false;
         activeEndsAtMs = 0L;
         releasePlayer();
-        abandonAudioFocusCompat();
         if (mediaSession != null) {
             try {
                 mediaSession.setActive(false);

@@ -412,11 +412,12 @@ export default function App() {
 
     let pollId: number | null = null;
     if (morningPlayback.isPlaying || morningPlayback.isBuffering) {
+      const intervalMs = morningPlayback.isBuffering ? 400 : 4000;
       pollId = window.setInterval(() => {
         if (!document.hidden) {
           void morningQuranController.syncFromNative();
         }
-      }, 4000);
+      }, intervalMs);
     }
 
     return () => {

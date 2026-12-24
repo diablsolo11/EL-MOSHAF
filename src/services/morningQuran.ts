@@ -395,7 +395,10 @@ class MorningQuranController {
           });
           return false;
         }
-        this.update({ isPlaying: true, isBuffering: false, error: null });
+        this.update({ isPlaying: false, isBuffering: true, error: null });
+        window.setTimeout(() => {
+          void this.syncFromNative();
+        }, 350);
         return true;
       } catch {
         this.update({
