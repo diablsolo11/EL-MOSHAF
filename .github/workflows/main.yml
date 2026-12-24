@@ -256,20 +256,7 @@ jobs:
           cp "$RAW_APK" "$RELEASE_APK"
 
           # Build lightweight differential web patch (~200 KB) excluding unchanged bundled Quran/Tafsir JSON & fonts
-          RELEASE_PATCH="$RELEASE_PATCH" python3 - << 'PY'
-import os, zipfile
-dist_dir = "dist"
-out_zip = os.environ["RELEASE_PATCH"]
-skip_prefixes = ("data/", "fonts/", "assets/aistudio/")
-with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-    for root, _, files in os.walk(dist_dir):
-        for name in files:
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, dist_dir).replace(os.sep, "/")
-            if any(rel.startswith(p) for p in skip_prefixes):
-                continue
-            zf.write(full, rel)
-PY
+          RELEASE_PATCH="$RELEASE_PATCH" python3 -c 'import os, zipfile; dist_dir="dist"; out_zip=os.environ["RELEASE_PATCH"]; skip=("data/","fonts/","assets/aistudio/"); zf=zipfile.ZipFile(out_zip,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=9); [zf.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/")) for r,_,fs in os.walk(dist_dir) for f in fs if not any(os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/").startswith(p) for p in skip)]; zf.close()'
 
           APK_SIZE_BYTES="$(wc -c < "$RELEASE_APK" | tr -d ' ')"
           PATCH_SIZE_BYTES="$(wc -c < "$RELEASE_PATCH" | tr -d ' ')"
