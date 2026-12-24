@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, Play, RotateCcw, Square, Volume2, X } from 'lucide-react';
-import { getSurahMeta, SURAHS_META } from '../data/quranMeta';
+import { Bell, Check, RotateCcw, Volume2, X } from 'lucide-react';
 import {
   calculateAfterFajrReminder,
   formatClock,
 } from '../services/fajrTime';
 import {
-  MORNING_DURATION_OPTIONS,
   MORNING_RECITERS,
   type MorningPlaybackState,
 } from '../services/morningQuran';
+import { getInstalledVersion, type InstalledVersionInfo } from '../services/appUpdater';
 import {
   getNotificationPermission,
   requestNotificationPermission,
@@ -33,10 +32,9 @@ interface SettingsModalProps {
   onUpdate: (patch: Partial<ReaderSettings>) => void;
   onUpdateReminders: (next: RemindersConfig) => void;
   onUpdateMorningQuran: (next: MorningQuranConfig) => void;
-  onSelectMorningSurah: (surahNumber: number) => void;
-  onResetMorningResume: () => void;
   onPlayMorningNow: (reciterId: MorningReciterId) => void;
   onStopMorningNow: () => void;
+  onCheckForUpdate: () => Promise<'found' | 'up_to_date' | 'offline'>;
   onClose: () => void;
 }
 
@@ -92,25 +90,28 @@ export function SettingsModal({
   onUpdate,
   onUpdateReminders,
   onUpdateMorningQuran,
-  onSelectMorningSurah,
-  onResetMorningResume,
   onPlayMorningNow,
   onStopMorningNow,
+  onCheckForUpdate,
   onClose,
 }: SettingsModalProps) {
   const [perm, setPerm] = useState<PermissionState>('default');
   const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [installedVer, setInstalledVer] = useState<InstalledVersionInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     getNotificationPermission().then(setPerm);
+    getInstalledVersion().then(setInstalledVer);
+    setUpdateCheckMsg(null);
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const fajrInfo = calculateAfterFajrReminder(new Date(), 15);
   const isAutoFajr = reminders.afterFajr.autoFajr !== false;
-  const resumeSurahName = getSurahMeta(morningQuran.resumeSurah)?.name ?? 'الفاتحة';
 
   const handleRequestPermission = async () => {
     const next = await requestNotificationPermission();
@@ -438,8 +439,8 @@ export function SettingsModal({
           </p>
         </div>
 
-        {/* Optional Morning Online Quran Recitation */}
-        <div className="pt-4 border-t space-y-3.5" style={{ borderColor: 'var(--border-hairline)' }}>
+        {/* Automatic Daily Morning Online Quran Recitation (minimal controls) */}
+        <div className="pt-4 border-t space-y-3" style={{ borderColor: 'var(--border-hairline)' }}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <Volume2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
@@ -448,7 +449,7 @@ export function SettingsModal({
                   تلاوة الصباح بالإنترنت
                 </h3>
                 <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  منفصلة عن المصحف · تعمل في الوضع العام فقط (لا تعمل في الصامت أو الاهتزاز) وتكمل يومياً من حيث توقفت
+                  تلقائياً 08:00 صباحاً لمدة نصف ساعة بالوضع العام فقط · تبدأ من الفاتحة وتكمل من حيث توقفت
                 </p>
               </div>
             </div>
@@ -482,215 +483,73 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* Reciter Selection: Yasser Al-Dosari & Maher Al-Muaiqly */}
-          <div className="space-y-1.5">
-            <span className="block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-              القارئ
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              {MORNING_RECITERS.map((reciter) => {
-                const active = morningQuran.reciterId === reciter.id;
-                return (
-                  <button
-                    key={reciter.id}
-                    type="button"
-                    onClick={() => {
-                      onUpdateMorningQuran({ ...morningQuran, reciterId: reciter.id });
-                      if (morningPlayback.isPlaying) {
-                        onPlayMorningNow(reciter.id);
-                      }
-                    }}
-                    className="flex flex-col items-start justify-center px-3 py-2.5 rounded-sm border cursor-pointer transition-colors min-h-[52px] text-right"
-                    style={{
-                      borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
-                      backgroundColor: active ? 'var(--highlight-ayah)' : 'transparent',
-                    }}
-                    aria-pressed={active}
-                  >
-                    <span
-                      className="text-xs font-semibold whitespace-nowrap"
-                      style={{ color: active ? 'var(--accent-primary)' : 'var(--text-ink)' }}
-                    >
-                      {reciter.name}
-                    </span>
-                    <span
-                      className="text-[10px] mt-0.5 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {reciter.subtitle}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Time Selection: 08:00 / 09:00 quick presets + custom time input */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] ml-1" style={{ color: 'var(--text-muted)' }}>
-                وقت البدء:
-              </span>
-              {[8, 9].map((h) => {
-                const active = morningQuran.hour === h && morningQuran.minute === 0;
-                return (
-                  <button
-                    key={h}
-                    type="button"
-                    onClick={() =>
-                      onUpdateMorningQuran({ ...morningQuran, hour: h, minute: 0 })
-                    }
-                    className="px-2.5 py-1.5 text-xs tabular-nums rounded-sm border cursor-pointer min-h-[36px] whitespace-nowrap"
-                    style={{
-                      borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
-                      backgroundColor: active ? 'var(--highlight-ayah)' : 'var(--bg-elevated)',
-                      color: active ? 'var(--accent-primary)' : 'var(--text-ink)',
-                    }}
-                  >
-                    {pad2(h)}:00
-                  </button>
-                );
-              })}
-            </div>
-
-            <input
-              type="time"
-              value={formatTimeValue(morningQuran.hour, morningQuran.minute)}
-              onChange={(e) => {
-                const parsed = parseTimeValue(e.target.value);
-                if (!parsed) return;
-                onUpdateMorningQuran({
-                  ...morningQuran,
-                  hour: parsed.hour,
-                  minute: parsed.minute,
-                });
-              }}
-              className="px-2 py-1 text-xs tabular-nums rounded-sm border focus:outline-none focus:border-[var(--accent-primary)] min-h-[36px]"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-ink)',
-              }}
-              aria-label="وقت تلاوة الصباح"
-            />
-          </div>
-
-          {/* Session Duration Timer */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              مدة التلاوة (المؤقت):
-            </span>
-            <div className="flex items-center gap-1.5">
-              {MORNING_DURATION_OPTIONS.map((opt) => {
-                const active = morningQuran.durationMinutes === opt.minutes;
-                return (
-                  <button
-                    key={opt.minutes}
-                    type="button"
-                    onClick={() =>
-                      onUpdateMorningQuran({ ...morningQuran, durationMinutes: opt.minutes })
-                    }
-                    className="px-2.5 py-1.5 text-xs tabular-nums rounded-sm border cursor-pointer min-h-[36px] whitespace-nowrap"
-                    style={{
-                      borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
-                      backgroundColor: active ? 'var(--highlight-ayah)' : 'var(--bg-elevated)',
-                      color: active ? 'var(--accent-primary)' : 'var(--text-ink)',
-                    }}
-                    aria-pressed={active}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Independent Saved Resume Surah Picker */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <label
-                htmlFor="morning-surah-select"
-                className="text-[11px]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                البدء / الاستئناف من سورة:
-              </label>
-              <select
-                id="morning-surah-select"
-                value={morningQuran.resumeSurah}
-                onChange={(e) => onSelectMorningSurah(Number(e.target.value))}
-                className="px-2.5 py-1.5 text-xs rounded-sm border focus:outline-none focus:border-[var(--accent-primary)] min-h-[36px]"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-ink)',
-                }}
-              >
-                {SURAHS_META.map((s) => (
-                  <option key={s.number} value={s.number}>
-                    {s.number}. سورة {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div
-              className="flex items-center justify-between gap-2 text-[11px]"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <span>
-                التوقف المحفوظ: <strong style={{ color: 'var(--text-ink)' }}>سورة {resumeSurahName}</strong>
-              </span>
-              {(morningQuran.resumeSurah > 1 || morningQuran.resumePositionMs > 0) && (
+          <div className="grid grid-cols-2 gap-2">
+            {MORNING_RECITERS.map((reciter) => {
+              const active = morningQuran.reciterId === reciter.id;
+              return (
                 <button
+                  key={reciter.id}
                   type="button"
-                  onClick={onResetMorningResume}
-                  className="inline-flex items-center gap-1 cursor-pointer hover:underline"
-                  style={{ color: 'var(--accent-brass)' }}
+                  onClick={() => {
+                    onUpdateMorningQuran({ ...morningQuran, reciterId: reciter.id });
+                    if (morningPlayback.isPlaying) {
+                      onPlayMorningNow(reciter.id);
+                    }
+                  }}
+                  className="flex flex-col items-start justify-center px-3 py-2.5 rounded-sm border cursor-pointer transition-colors min-h-[52px] text-right"
+                  style={{
+                    borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
+                    backgroundColor: active ? 'var(--highlight-ayah)' : 'transparent',
+                  }}
+                  aria-pressed={active}
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>البدء من الفاتحة</span>
+                  <span
+                    className="text-xs font-semibold whitespace-nowrap"
+                    style={{ color: active ? 'var(--accent-primary)' : 'var(--text-ink)' }}
+                  >
+                    {reciter.name}
+                  </span>
+                  <span
+                    className="text-[10px] mt-0.5 whitespace-nowrap"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {reciter.subtitle}
+                  </span>
                 </button>
-              )}
-            </div>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Instant Test / Stop Action */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            {morningPlayback.isPlaying || morningPlayback.isBuffering ? (
-              <button
-                type="button"
-                onClick={onStopMorningNow}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm border text-xs font-semibold cursor-pointer min-h-[40px]"
-                style={{
-                  borderColor: 'var(--accent-brass)',
-                  backgroundColor: 'var(--accent-brass-soft)',
-                  color: 'var(--text-ink)',
-                }}
-              >
-                <Square className="w-3.5 h-3.5" fill="currentColor" />
-                <span>إيقاف التلاوة الآن</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onPlayMorningNow(morningQuran.reciterId)}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-sm border text-xs font-semibold cursor-pointer min-h-[40px] hover:border-[var(--accent-primary)]"
-                style={{
-                  borderColor: 'var(--border-hairline)',
-                  backgroundColor: 'var(--bg-elevated)',
-                  color: 'var(--accent-primary)',
-                }}
-              >
-                <Play className="w-3.5 h-3.5" fill="currentColor" />
-                <span>استماع الآن</span>
-              </button>
-            )}
-
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {morningQuran.enabled ? 'مفعّلة صباحاً' : 'متوقفة حالياً'}
-            </span>
-          </div>
+        {/* App Version & Manual Update Check */}
+        <div
+          className="pt-3 border-t flex items-center justify-between gap-2 text-[11px]"
+          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+        >
+          <span className="tabular-nums">
+            {installedVer ? `الإصدار v${installedVer.versionName} (${installedVer.versionCode})` : 'المصحف الشريف'}
+          </span>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={async () => {
+              setCheckingUpdate(true);
+              setUpdateCheckMsg(null);
+              const res = await onCheckForUpdate();
+              setCheckingUpdate(false);
+              if (res === 'up_to_date') {
+                setUpdateCheckMsg('أنت على آخر إصدار');
+              } else if (res === 'offline') {
+                setUpdateCheckMsg('تعذر الفحص · تأكد من الإنترنت');
+              }
+            }}
+            className="underline underline-offset-4 cursor-pointer disabled:opacity-50 font-medium"
+            style={{ color: 'var(--accent-primary)' }}
+          >
+            {checkingUpdate
+              ? 'جاري الفحص...'
+              : updateCheckMsg ?? 'التحقق من التحديثات'}
+          </button>
         </div>
       </section>
     </div>

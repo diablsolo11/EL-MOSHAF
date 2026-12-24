@@ -695,17 +695,9 @@ export default function App() {
     setShowSplash(false);
   }, []);
 
-  const handleAcceptReminders = useCallback(async (enableMorningAudio: boolean) => {
+  const handleAcceptReminders = useCallback(async () => {
     saveRemindersPromptSeen(true);
     setShowRemindersPrompt(false);
-
-    if (enableMorningAudio) {
-      setMorningQuran((prev) => {
-        const next = { ...prev, enabled: true };
-        saveMorningQuran(next);
-        return next;
-      });
-    }
 
     const perm = await requestNotificationPermission();
     const gpsLoc = await requestGpsPrayerLocation();
@@ -749,44 +741,20 @@ export default function App() {
     void morningQuranController.stop();
   }, []);
 
-  const handleResetMorningResume = useCallback(() => {
-    setMorningQuran((prev) => {
-      const next = { ...prev, resumeSurah: 1, resumePositionMs: 0 };
-      saveMorningQuran(next);
-      void syncNativeMorningSchedule(next, true);
-      return next;
-    });
-    showToast('تمت إعادة تلاوة الصباح إلى سورة الفاتحة');
-  }, [showToast]);
-
-  const handleSelectMorningSurah = useCallback(
-    (surahNumber: number) => {
-      const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber || 1)));
-      setMorningQuran((prev) => {
-        const next = { ...prev, resumeSurah: safeSurah, resumePositionMs: 0 };
-        saveMorningQuran(next);
-        void syncNativeMorningSchedule(next, true);
-        return next;
-      });
-      if (morningPlayback.isPlaying || morningPlayback.isBuffering) {
-        void morningQuranController.play(
-          morningQuran.reciterId,
-          safeSurah,
-          0,
-          morningQuran.durationMinutes,
-        );
-      }
-      const name = getSurahMeta(safeSurah)?.name ?? '';
-      showToast(`تبدأ تلاوة الصباح من سورة ${name}`);
-    },
-    [
-      morningPlayback.isPlaying,
-      morningPlayback.isBuffering,
-      morningQuran.reciterId,
-      morningQuran.durationMinutes,
-      showToast,
-    ],
-  );
+  const handleManualUpdateCheck = useCallback(async (): Promise<
+    'found' | 'up_to_date' | 'offline'
+  > => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'offline';
+    }
+    const found = await checkForAppUpdate();
+    if (found) {
+      setRemoteUpdate(found);
+      setSettingsOpen(false);
+      return 'found';
+    }
+    return 'up_to_date';
+  }, []);
 
   // Keyboard arrow navigation (RTL)
   useEffect(() => {
@@ -963,10 +931,9 @@ export default function App() {
         }}
         onUpdateReminders={setReminders}
         onUpdateMorningQuran={setMorningQuran}
-        onSelectMorningSurah={handleSelectMorningSurah}
-        onResetMorningResume={handleResetMorningResume}
         onPlayMorningNow={handlePlayMorningNow}
         onStopMorningNow={handleStopMorningNow}
+        onCheckForUpdate={handleManualUpdateCheck}
         onClose={() => setSettingsOpen(false)}
       />
 

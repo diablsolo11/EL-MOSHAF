@@ -1,19 +1,16 @@
-import { useState } from 'react';
 import { Bell } from 'lucide-react';
 import { calculateAfterFajrReminder, formatClock } from '../services/fajrTime';
 
 interface RemindersPromptProps {
   isOpen: boolean;
-  onAccept: (enableMorningAudio: boolean) => void;
+  onAccept: () => void;
 }
 
 /**
  * Clean first-entry banner asking the user to tap «فهمت» to activate
- * reminders and optionally enable daily morning Quran audio (controllable anytime in Settings).
+ * daily reminders and silent GPS lookup for Fajr prayer time.
  */
 export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
-  const [enableMorning, setEnableMorning] = useState(true);
-
   if (!isOpen) return null;
   const fajr = calculateAfterFajrReminder();
 
@@ -84,43 +81,17 @@ export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
               تلقائي · {formatClock(fajr.hour, fajr.minute)}
             </span>
           </div>
-          <div
-            className="flex items-center justify-between gap-2 pt-2 border-t"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="min-w-0">
-              <div className="font-medium">تلاوة الصباح بالإنترنت (منفصلة عن المصحف)</div>
-              <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                08:00 · مدة 30 دقيقة · في الوضع العام فقط (لا تعمل بالصامت أو الاهتزاز)
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enableMorning}
-              onClick={() => setEnableMorning((v) => !v)}
-              className="w-10 h-5 rounded-full relative cursor-pointer transition-colors shrink-0"
-              style={{
-                backgroundColor: enableMorning
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-frame)',
-              }}
-              aria-label="تفعيل تلاوة الصباح بالإنترنت"
-            >
-              <span
-                className="w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform"
-                style={{
-                  right: '3px',
-                  transform: enableMorning ? 'translateX(-18px)' : 'translateX(0)',
-                }}
-              />
-            </button>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">تلاوة الصباح بالإنترنت</span>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              08:00 · نصف ساعة · الوضع العام
+            </span>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => onAccept(enableMorning)}
+          onClick={onAccept}
           className="w-full py-3 px-6 text-sm font-semibold rounded-sm cursor-pointer transition-colors"
           style={{
             backgroundColor: 'var(--accent-primary)',

@@ -17,7 +17,8 @@ const KEYS = {
   reminders: 'mushaf_reminders_v1',
   lastReminderFired: 'mushaf_reminders_fired_v1',
   remindersPromptSeen: 'mushaf_reminders_prompt_seen_v1',
-  morningQuran: 'mushaf_morning_quran_v1',
+  morningQuran: 'mushaf_morning_quran_v2',
+  morningQuranLegacy: 'mushaf_morning_quran_v1',
 };
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
@@ -43,7 +44,7 @@ export const DEFAULT_REMINDERS: RemindersConfig = {
 };
 
 export const DEFAULT_MORNING_QURAN: MorningQuranConfig = {
-  enabled: false,
+  enabled: true,
   hour: 8,
   minute: 0,
   durationMinutes: 30,
@@ -157,21 +158,20 @@ export function saveRemindersPromptSeen(seen: boolean): void {
 }
 
 export function loadMorningQuran(): MorningQuranConfig {
-  const saved = safeRead<Partial<MorningQuranConfig>>(KEYS.morningQuran, {});
+  const hasV2 = (() => {
+    try {
+      return localStorage.getItem(KEYS.morningQuran) !== null;
+    } catch {
+      return false;
+    }
+  })();
+
+  const saved = hasV2
+    ? safeRead<Partial<MorningQuranConfig>>(KEYS.morningQuran, {})
+    : safeRead<Partial<MorningQuranConfig>>(KEYS.morningQuranLegacy, {});
+
   const reciterId =
     saved.reciterId === 'ar.mahermuaiqly' ? 'ar.mahermuaiqly' : 'ar.yasserdosari';
-  const hour =
-    typeof saved.hour === 'number' && Number.isFinite(saved.hour)
-      ? Math.max(0, Math.min(23, Math.floor(saved.hour)))
-      : DEFAULT_MORNING_QURAN.hour;
-  const minute =
-    typeof saved.minute === 'number' && Number.isFinite(saved.minute)
-      ? Math.max(0, Math.min(59, Math.floor(saved.minute)))
-      : DEFAULT_MORNING_QURAN.minute;
-  const durationMinutes =
-    typeof saved.durationMinutes === 'number' && Number.isFinite(saved.durationMinutes)
-      ? Math.max(5, Math.min(180, Math.floor(saved.durationMinutes)))
-      : DEFAULT_MORNING_QURAN.durationMinutes;
   const resumeSurah =
     typeof saved.resumeSurah === 'number' && Number.isFinite(saved.resumeSurah)
       ? Math.max(1, Math.min(114, Math.floor(saved.resumeSurah)))
@@ -182,10 +182,10 @@ export function loadMorningQuran(): MorningQuranConfig {
       : 0;
 
   return {
-    enabled: Boolean(saved.enabled),
-    hour,
-    minute,
-    durationMinutes,
+    enabled: hasV2 ? saved.enabled !== false : true,
+    hour: 8,
+    minute: 0,
+    durationMinutes: 30,
     reciterId,
     resumeSurah,
     resumePositionMs,
@@ -194,5 +194,10 @@ export function loadMorningQuran(): MorningQuranConfig {
 }
 
 export function saveMorningQuran(config: MorningQuranConfig): void {
-  safeWrite(KEYS.morningQuran, config);
+  safeWrite(KEYS.morningQuran, {
+    ...config,
+    hour: 8,
+    minute: 0,
+    durationMinutes: 30,
+  });
 }

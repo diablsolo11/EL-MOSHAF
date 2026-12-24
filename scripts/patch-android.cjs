@@ -875,10 +875,10 @@ public class MorningQuranReceiver extends BroadcastReceiver {
         }
 
         SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        boolean enabled = sp.getBoolean("enabled", false);
-        int hour = sp.getInt("hour", 8);
-        int minute = sp.getInt("minute", 0);
-        int durationMinutes = sp.getInt("durationMinutes", 30);
+        boolean enabled = sp.getBoolean("enabled", true);
+        int hour = 8;
+        int minute = 0;
+        int durationMinutes = 30;
         String reciterId = sp.getString("reciterId", "ar.yasserdosari");
         int resumeSurah = sp.getInt("resumeSurah", 1);
         int resumePositionMs = sp.getInt("resumePositionMs", 0);
@@ -982,10 +982,10 @@ public class MorningQuranPlugin extends Plugin {
     @PluginMethod
     public void syncSchedule(PluginCall call) {
         Context ctx = getContext();
-        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-        int hour = call.getInt("hour", 8);
-        int minute = call.getInt("minute", 0);
-        int durationMinutes = call.getInt("durationMinutes", 30);
+        boolean enabled = !Boolean.FALSE.equals(call.getBoolean("enabled", true));
+        int hour = 8;
+        int minute = 0;
+        int durationMinutes = 30;
         String reciterId = call.getString("reciterId", "ar.yasserdosari");
         int resumeSurah = call.getInt("resumeSurah", 1);
         int resumePositionMs = call.getInt("resumePositionMs", 0);
@@ -1160,7 +1160,9 @@ public class AppUpdaterPlugin extends Plugin {
                 String encodedTag = location.substring(location.lastIndexOf("/releases/tag/") + "/releases/tag/".length());
                 int qIdx = encodedTag.indexOf('?');
                 if (qIdx != -1) encodedTag = encodedTag.substring(0, qIdx);
-                String decodedTag = java.net.URLDecoder.decode(encodedTag, "UTF-8").trim();
+                int hashIdx = encodedTag.indexOf('#');
+                if (hashIdx != -1) encodedTag = encodedTag.substring(0, hashIdx);
+                String decodedTag = encodedTag.replace("%2B", "+").replace("%2b", "+").trim();
 
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("^v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
                 if (!m.matches()) {
