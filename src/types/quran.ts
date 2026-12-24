@@ -112,3 +112,16 @@ export interface RemindersConfig {
   dailyWird: ReminderItem;
   afterFajr: ReminderItem;
 }
+
+export type MorningReciterId = 'ar.yasserdosari' | 'ar.mahermuaiqly';
+
+export interface MorningQuranConfig {
+  enabled: boolean;
+  hour: number; // 0..23
+  minute: number; // 0..59
+  durationMinutes: number; // 15 | 30 | 45 | 60
+  reciterId: MorningReciterId;
+  resumeSurah: number; // 1..114 (independent from reading page)
+  resumePositionMs: number; // milliseconds inside resumeSurah
+  lastPlayedDate?: string; // YYYY-MM-DD for web foreground scheduler
+}

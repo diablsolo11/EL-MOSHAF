@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -219,3 +222,26 @@ jobs:
         with:
           name: EL-MOSHAF-DEBUG-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish Signed GitHub Release (for In-App Auto-Updater)
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(v.versionName)")"
+          VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(v.versionCode)")"
+          TAG="v${VERSION_NAME}+${VERSION_CODE}"
+          node -e "const v=require('./app-version.json'); require('fs').writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));"
+          RAW_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$RAW_APK" ]; then
+            echo "::error::No signed release APK found for GitHub Release"
+            exit 1
+          fi
+          RELEASE_APK="$RUNNER_TEMP/EL-MOSHAF-v${VERSION_NAME}.apk"
+          cp "$RAW_APK" "$RELEASE_APK"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RELEASE_APK" --clobber
+            gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$TAG" "$RELEASE_APK" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

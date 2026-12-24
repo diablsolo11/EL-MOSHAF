@@ -1,6 +1,7 @@
 import type {
   BookmarkItem,
   LastReadState,
+  MorningQuranConfig,
   ReaderSettings,
   RemindersConfig,
   SavedBookmark,
@@ -16,6 +17,7 @@ const KEYS = {
   reminders: 'mushaf_reminders_v1',
   lastReminderFired: 'mushaf_reminders_fired_v1',
   remindersPromptSeen: 'mushaf_reminders_prompt_seen_v1',
+  morningQuran: 'mushaf_morning_quran_v1',
 };
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
@@ -38,6 +40,16 @@ export const DEFAULT_REMINDERS: RemindersConfig = {
     minute: initialFajr.minute,
     autoFajr: true,
   },
+};
+
+export const DEFAULT_MORNING_QURAN: MorningQuranConfig = {
+  enabled: false,
+  hour: 8,
+  minute: 0,
+  durationMinutes: 30,
+  reciterId: 'ar.yasserdosari',
+  resumeSurah: 1,
+  resumePositionMs: 0,
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -142,4 +154,45 @@ export function loadRemindersPromptSeen(): boolean {
 
 export function saveRemindersPromptSeen(seen: boolean): void {
   safeWrite(KEYS.remindersPromptSeen, seen);
+}
+
+export function loadMorningQuran(): MorningQuranConfig {
+  const saved = safeRead<Partial<MorningQuranConfig>>(KEYS.morningQuran, {});
+  const reciterId =
+    saved.reciterId === 'ar.mahermuaiqly' ? 'ar.mahermuaiqly' : 'ar.yasserdosari';
+  const hour =
+    typeof saved.hour === 'number' && Number.isFinite(saved.hour)
+      ? Math.max(0, Math.min(23, Math.floor(saved.hour)))
+      : DEFAULT_MORNING_QURAN.hour;
+  const minute =
+    typeof saved.minute === 'number' && Number.isFinite(saved.minute)
+      ? Math.max(0, Math.min(59, Math.floor(saved.minute)))
+      : DEFAULT_MORNING_QURAN.minute;
+  const durationMinutes =
+    typeof saved.durationMinutes === 'number' && Number.isFinite(saved.durationMinutes)
+      ? Math.max(5, Math.min(180, Math.floor(saved.durationMinutes)))
+      : DEFAULT_MORNING_QURAN.durationMinutes;
+  const resumeSurah =
+    typeof saved.resumeSurah === 'number' && Number.isFinite(saved.resumeSurah)
+      ? Math.max(1, Math.min(114, Math.floor(saved.resumeSurah)))
+      : DEFAULT_MORNING_QURAN.resumeSurah;
+  const resumePositionMs =
+    typeof saved.resumePositionMs === 'number' && Number.isFinite(saved.resumePositionMs)
+      ? Math.max(0, Math.floor(saved.resumePositionMs))
+      : 0;
+
+  return {
+    enabled: Boolean(saved.enabled),
+    hour,
+    minute,
+    durationMinutes,
+    reciterId,
+    resumeSurah,
+    resumePositionMs,
+    lastPlayedDate: typeof saved.lastPlayedDate === 'string' ? saved.lastPlayedDate : undefined,
+  };
+}
+
+export function saveMorningQuran(config: MorningQuranConfig): void {
+  safeWrite(KEYS.morningQuran, config);
 }

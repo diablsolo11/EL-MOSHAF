@@ -1,0 +1,261 @@
+import { Download, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import type { RemoteUpdateInfo, UpdateDownloadProgress } from '../services/appUpdater';
+
+export type UpdateFlowPhase =
+  | 'available'
+  | 'permission_needed'
+  | 'downloading'
+  | 'installing'
+  | 'error';
+
+interface AppUpdateModalProps {
+  update: RemoteUpdateInfo | null;
+  phase: UpdateFlowPhase;
+  progress: UpdateDownloadProgress;
+  errorMessage: string | null;
+  onStartUpdate: () => void;
+  onOpenPermissionSettings: () => void;
+  onRecheckPermissionAndContinue: () => void;
+}
+
+function formatMegabytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0.0';
+  return (bytes / (1024 * 1024)).toFixed(1);
+}
+
+/**
+ * Mandatory, non-dismissible in-app update dialog.
+ * Cannot be closed by tapping outside, Escape, or back navigation—stays active across launches until updated.
+ */
+export function AppUpdateModal({
+  update,
+  phase,
+  progress,
+  errorMessage,
+  onStartUpdate,
+  onOpenPermissionSettings,
+  onRecheckPermissionAndContinue,
+}: AppUpdateModalProps) {
+  if (!update) return null;
+
+  const pct = Math.max(0, Math.min(100, Math.round(progress.progress)));
+
+  return (
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center p-5"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="app-update-title"
+      dir="rtl"
+    >
+      {/* Non-dismissible backdrop */}
+      <div
+        className="absolute inset-0 bg-black/70 backdrop-blur-[3px]"
+        aria-hidden="true"
+      />
+
+      {/* Archival card */}
+      <div
+        className="relative z-10 w-full max-w-sm rounded-sm border p-6 text-center space-y-5"
+        style={{
+          backgroundColor: 'var(--bg-page)',
+          borderColor: 'var(--border-frame)',
+          boxShadow: 'var(--shadow-page)',
+        }}
+      >
+        <div
+          className="w-13 h-13 mx-auto rounded-full flex items-center justify-center border"
+          style={{
+            backgroundColor: 'var(--accent-brass-soft)',
+            borderColor: 'var(--accent-brass)',
+          }}
+          aria-hidden="true"
+        >
+          {phase === 'permission_needed' ? (
+            <ShieldAlert className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+          ) : phase === 'downloading' ? (
+            <RefreshCw className="w-6 h-6 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+          ) : (
+            <Download className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <h2
+            id="app-update-title"
+            className="font-amiri font-bold text-2xl leading-snug"
+            style={{ color: 'var(--text-ink)' }}
+          >
+            هناك إصدار جديد
+          </h2>
+          <p className="text-xs font-semibold tabular-nums" style={{ color: 'var(--accent-primary)' }}>
+            الإصدار v{update.versionName} متوفر الآن
+          </p>
+        </div>
+
+        {phase === 'available' && (
+          <>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              يرجى تحديث المصحف الشريف الآن للحصول على أحدث الميزات والإصلاحات. لن تختفي هذه الرسالة إلا بعد إتمام التحديث.
+            </p>
+
+            {update.notes.length > 0 && (
+              <div
+                className="text-right text-xs space-y-1.5 py-3 px-3 rounded-sm border max-h-36 overflow-y-auto"
+                style={{
+                  borderColor: 'var(--border-hairline)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-ink)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-[11px]" style={{ color: 'var(--accent-primary)' }}>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>الجديد في هذا التحديث:</span>
+                </div>
+                <ul className="space-y-1 pr-3 list-disc">
+                  {update.notes.map((item, idx) => (
+                    <li key={idx} className="leading-relaxed">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onStartUpdate}
+              className="w-full min-h-[48px] py-3 px-6 text-sm font-bold rounded-sm cursor-pointer transition-opacity active:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-on-primary)',
+              }}
+            >
+              تحديث الآن
+            </button>
+          </>
+        )}
+
+        {phase === 'permission_needed' && (
+          <div className="space-y-4">
+            <div
+              className="text-right text-xs leading-relaxed p-3 rounded-sm border space-y-1.5"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-ink)',
+              }}
+            >
+              <div className="font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                تفعيل إذن التثبيت من مصادر غير معروفة
+              </div>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                اضغط على الزر أدناه لفتح إعدادات الهاتف، ثم فعّل خيار «السماح من هذا المصدر» وارجع إلى التطبيق ليبدأ التحميل والتثبيت تلقائياً.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={onOpenPermissionSettings}
+                className="w-full min-h-[48px] py-3 px-6 text-sm font-bold rounded-sm cursor-pointer transition-opacity active:opacity-90"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-on-primary)',
+                }}
+              >
+                تفعيل إذن التثبيت الآن
+              </button>
+              <button
+                type="button"
+                onClick={onRecheckPermissionAndContinue}
+                className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold rounded-sm border cursor-pointer"
+                style={{
+                  borderColor: 'var(--border-frame)',
+                  color: 'var(--text-ink)',
+                  backgroundColor: 'transparent',
+                }}
+              >
+                فعّلت الإذن · متابعة التحديث
+              </button>
+            </div>
+          </div>
+        )}
+
+        {phase === 'downloading' && (
+          <div className="space-y-3 py-1">
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              جاري تحميل التحديث الجديد... يرجى إبقاء التطبيق مفتوحاً
+            </p>
+            <div
+              className="w-full h-2.5 rounded-full overflow-hidden border"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <div
+                className="h-full transition-all duration-200"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: 'var(--accent-primary)',
+                }}
+              />
+            </div>
+            <div
+              className="flex items-center justify-between text-[11px] tabular-nums"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <span>{pct}%</span>
+              {progress.totalBytes > 0 ? (
+                <span>
+                  {formatMegabytes(progress.downloadedBytes)} / {formatMegabytes(progress.totalBytes)} MB
+                </span>
+              ) : (
+                <span>جاري الاتصال...</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {phase === 'installing' && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              اكتمل التحميل! إذا لم تظهر نافذة التثبيت تلقائياً أو أُلغيت، اضغط على الزر أدناه لإكمال التحديث.
+            </p>
+            <button
+              type="button"
+              onClick={onStartUpdate}
+              className="w-full min-h-[48px] py-3 px-6 text-sm font-bold rounded-sm cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-on-primary)',
+              }}
+            >
+              تثبيت التحديث الآن
+            </button>
+          </div>
+        )}
+
+        {phase === 'error' && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed" style={{ color: '#b42318' }}>
+              {errorMessage || 'تعذر تحميل التحديث. تأكد من اتصال الإنترنت ثم أعد المحاولة.'}
+            </p>
+            <button
+              type="button"
+              onClick={onStartUpdate}
+              className="w-full min-h-[48px] py-3 px-6 text-sm font-bold rounded-sm cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-on-primary)',
+              }}
+            >
+              إعادة المحاولة · تحديث الآن
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

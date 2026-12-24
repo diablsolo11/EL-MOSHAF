@@ -25,13 +25,23 @@ import {
   silentlyRefreshGpsIfGranted,
 } from './services/fajrTime';
 import {
+  getLocalDateKey,
+  isNativeMorningPluginAvailable,
+  morningQuranController,
+  shouldTriggerWebMorningStream,
+  syncNativeMorningSchedule,
+  type MorningPlaybackState,
+} from './services/morningQuran';
+import {
   loadLastRead,
+  loadMorningQuran,
   loadReadPages,
   loadReminders,
   loadRemindersPromptSeen,
   loadSavedBookmark,
   loadSettings,
   saveLastRead,
+  saveMorningQuran,
   saveReadPages,
   saveReminders,
   saveRemindersPromptSeen,
@@ -40,6 +50,8 @@ import {
 } from './services/storage';
 import type {
   LastReadState,
+  MorningQuranConfig,
+  MorningReciterId,
   QuranAyah,
   ReaderSettings,
   RemindersConfig,
@@ -48,10 +60,25 @@ import type {
 import { IndexDrawer, type IndexTab } from './components/IndexDrawer';
 import { MushafSlidePager } from './components/MushafSlidePager';
 import { BottomHud } from './components/BottomHud';
+import { MorningAudioBar } from './components/MorningAudioBar';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
 import { RemindersPrompt } from './components/RemindersPrompt';
 import { TafsirModal } from './components/TafsirModal';
+import { AppUpdateModal, type UpdateFlowPhase } from './components/AppUpdateModal';
+import { WhatsNewModal } from './components/WhatsNewModal';
+import {
+  canInstallPackages,
+  checkForAppUpdate,
+  downloadAndInstallUpdate,
+  markWhatsNewSeen,
+  openInstallPermissionSettings,
+  resolveWhatsNewOnLaunch,
+  subscribeDownloadProgress,
+  type RemoteUpdateInfo,
+  type UpdateDownloadProgress,
+  type WhatsNewInfo,
+} from './services/appUpdater';
 
 /** Keep at most ±6 pages around the current page in RAM so mobile devices stay fast & cool */
 function trimPageCache(
@@ -74,6 +101,10 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings());
   const [reminders, setReminders] = useState<RemindersConfig>(() => loadReminders());
+  const [morningQuran, setMorningQuran] = useState<MorningQuranConfig>(() => loadMorningQuran());
+  const [morningPlayback, setMorningPlayback] = useState<MorningPlaybackState>(() =>
+    morningQuranController.getState(),
+  );
   const [savedBookmark, setSavedBookmark] = useState<SavedBookmark | null>(() =>
     loadSavedBookmark(),
   );
@@ -104,6 +135,19 @@ export default function App() {
   const [showRemindersPrompt, setShowRemindersPrompt] = useState(
     () => !loadRemindersPromptSeen(),
   );
+
+  // Mandatory In-App Update & Post-Update What's New state
+  const [remoteUpdate, setRemoteUpdate] = useState<RemoteUpdateInfo | null>(null);
+  const [updatePhase, setUpdatePhase] = useState<UpdateFlowPhase>('available');
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress>({
+    progress: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+  });
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [whatsNew, setWhatsNew] = useState<WhatsNewInfo | null>(null);
+  const updateBusyRef = useRef(false);
+  const lastUpdateCheckAtRef = useRef(0);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -287,6 +331,98 @@ export default function App() {
     };
   }, [reminders]);
 
+  // Persist & schedule Morning Online Quran audio (native AlarmManager on APK, foreground timer on Web)
+  useEffect(() => {
+    const unsubState = morningQuranController.subscribe(setMorningPlayback);
+    const unsubProgress = morningQuranController.onProgressSave((resumeSurah, resumePositionMs) => {
+      setMorningQuran((prev) => {
+        if (prev.resumeSurah === resumeSurah && prev.resumePositionMs === resumePositionMs) {
+          return prev;
+        }
+        const next = { ...prev, resumeSurah, resumePositionMs };
+        saveMorningQuran(next);
+        return next;
+      });
+    });
+    return () => {
+      unsubState();
+      unsubProgress();
+    };
+  }, []);
+
+  useEffect(() => {
+    saveMorningQuran(morningQuran);
+    syncNativeMorningSchedule(morningQuran, false);
+
+    if (!morningQuran.enabled || isNativeMorningPluginAvailable()) return;
+
+    let timerId: number | null = null;
+    const maybeTrigger = () => {
+      if (document.hidden) return;
+      if (!shouldTriggerWebMorningStream(morningQuran)) return;
+      const todayKey = getLocalDateKey();
+      setMorningQuran((prev) => ({ ...prev, lastPlayedDate: todayKey }));
+      void morningQuranController.play(
+        morningQuran.reciterId,
+        morningQuran.resumeSurah,
+        morningQuran.resumePositionMs,
+        morningQuran.durationMinutes,
+      );
+    };
+
+    const startTimer = () => {
+      if (timerId !== null || document.hidden) return;
+      maybeTrigger();
+      timerId = window.setInterval(maybeTrigger, 30_000);
+    };
+
+    const stopTimer = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stopTimer();
+      else startTimer();
+    };
+
+    startTimer();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopTimer();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [morningQuran]);
+
+  // Keep native MorningQuranService playback state synced with React UI (e.g. if user stops from notification)
+  useEffect(() => {
+    if (!isNativeMorningPluginAvailable()) return;
+    void morningQuranController.syncFromNative();
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void morningQuranController.syncFromNative();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let pollId: number | null = null;
+    if (morningPlayback.isPlaying || morningPlayback.isBuffering) {
+      pollId = window.setInterval(() => {
+        if (!document.hidden) {
+          void morningQuranController.syncFromNative();
+        }
+      }, 4000);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (pollId !== null) window.clearInterval(pollId);
+    };
+  }, [morningPlayback.isPlaying, morningPlayback.isBuffering]);
+
   // Silently refresh exact GPS coordinates on launch only if user already granted permission
   useEffect(() => {
     let alive = true;
@@ -310,6 +446,85 @@ export default function App() {
       alive = false;
     };
   }, []);
+
+  const startUpdateDownload = useCallback(async (target: RemoteUpdateInfo) => {
+    const allowed = await canInstallPackages();
+    if (!allowed) {
+      setUpdatePhase('permission_needed');
+      await openInstallPermissionSettings();
+      return;
+    }
+
+    if (updateBusyRef.current) return;
+    updateBusyRef.current = true;
+    setUpdateError(null);
+    setUpdatePhase('downloading');
+    setUpdateProgress({ progress: 0, downloadedBytes: 0, totalBytes: 0 });
+
+    const unsub = subscribeDownloadProgress((p) => {
+      setUpdateProgress(p);
+    });
+
+    try {
+      await downloadAndInstallUpdate(target);
+      setUpdatePhase('installing');
+    } catch (err) {
+      setUpdateError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
+      );
+      setUpdatePhase('error');
+    } finally {
+      unsub();
+      updateBusyRef.current = false;
+    }
+  }, []);
+
+  // Check for post-update "What's New" notes & remote APK releases on launch and resume
+  useEffect(() => {
+    let active = true;
+
+    void resolveWhatsNewOnLaunch().then((info) => {
+      if (active && info) setWhatsNew(info);
+    });
+
+    const runUpdateCheck = () => {
+      const now = Date.now();
+      if (now - lastUpdateCheckAtRef.current < 30_000) return;
+      lastUpdateCheckAtRef.current = now;
+      void checkForAppUpdate().then((found) => {
+        if (active && found) {
+          setRemoteUpdate(found);
+        }
+      });
+    };
+
+    runUpdateCheck();
+
+    const handleResume = () => {
+      if (document.hidden) return;
+      if (remoteUpdate && updatePhase === 'permission_needed') {
+        void canInstallPackages().then((allowed) => {
+          if (active && allowed) {
+            void startUpdateDownload(remoteUpdate);
+          }
+        });
+        return;
+      }
+      if (!remoteUpdate) {
+        runUpdateCheck();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+    };
+  }, [remoteUpdate, updatePhase, startUpdateDownload]);
 
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));
@@ -480,9 +695,17 @@ export default function App() {
     setShowSplash(false);
   }, []);
 
-  const handleAcceptReminders = useCallback(async () => {
+  const handleAcceptReminders = useCallback(async (enableMorningAudio: boolean) => {
     saveRemindersPromptSeen(true);
     setShowRemindersPrompt(false);
+
+    if (enableMorningAudio) {
+      setMorningQuran((prev) => {
+        const next = { ...prev, enabled: true };
+        saveMorningQuran(next);
+        return next;
+      });
+    }
 
     const perm = await requestNotificationPermission();
     const gpsLoc = await requestGpsPrayerLocation();
@@ -502,11 +725,7 @@ export default function App() {
       setReminders(enabledConfig);
       saveReminders(enabledConfig);
       await syncScheduledReminders(enabledConfig);
-      showToast(
-        gpsLoc
-          ? `تم تفعيل التنبيهات وضبط الفجر بدقة (${gpsLoc.label})`
-          : 'تم تفعيل تنبيهات الكهف والورد وبعد الفجر',
-      );
+      showToast('تم تفعيل التنبيهات وضبط وقت الفجر تلقائياً');
     } else if (perm === 'denied') {
       showToast('لم يُمنح إذن الإشعارات بعد');
     } else {
@@ -514,9 +733,42 @@ export default function App() {
     }
   }, [reminders, showToast]);
 
+  const handlePlayMorningNow = useCallback(
+    (reciterId: MorningReciterId) => {
+      void morningQuranController.play(
+        reciterId,
+        morningQuran.resumeSurah,
+        morningQuran.resumePositionMs,
+        morningQuran.durationMinutes,
+      );
+    },
+    [morningQuran.resumeSurah, morningQuran.resumePositionMs, morningQuran.durationMinutes],
+  );
+
+  const handleStopMorningNow = useCallback(() => {
+    void morningQuranController.stop();
+  }, []);
+
+  const handleResetMorningResume = useCallback(() => {
+    setMorningQuran((prev) => {
+      const next = { ...prev, resumeSurah: 1, resumePositionMs: 0 };
+      saveMorningQuran(next);
+      void syncNativeMorningSchedule(next, true);
+      return next;
+    });
+    showToast('تمت إعادة تلاوة الصباح إلى سورة الفاتحة');
+  }, [showToast]);
+
   // Keyboard arrow navigation (RTL)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (remoteUpdate) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+        }
+        return;
+      }
+
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -539,7 +791,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, settingsOpen, indexOpen, tafsirOpen, goToPage]);
+  }, [currentPage, settingsOpen, indexOpen, tafsirOpen, remoteUpdate, goToPage]);
 
   const currentSurahMeta = getSurahMeta(currentSurahNumber);
   const activeSurahAyah =
@@ -591,6 +843,22 @@ export default function App() {
           fontScale={settings.fontScale}
         />
       </main>
+
+      <MorningAudioBar
+        playback={morningPlayback}
+        hudVisible={hudVisible}
+        onPlayResume={() => {
+          void morningQuranController.play(
+            morningPlayback.reciterId,
+            morningPlayback.surahNumber || morningQuran.resumeSurah,
+            morningPlayback.positionMs || morningQuran.resumePositionMs,
+            morningQuran.durationMinutes,
+          );
+        }}
+        onStop={handleStopMorningNow}
+        onNextSurah={() => void morningQuranController.nextSurah()}
+        onPrevSurah={() => void morningQuranController.prevSurah()}
+      />
 
       {/* Hidden-until-tap Bottom Icon Dock & Safe-Area Top Strip */}
       <BottomHud
@@ -656,6 +924,8 @@ export default function App() {
         isOpen={settingsOpen}
         settings={settings}
         reminders={reminders}
+        morningQuran={morningQuran}
+        morningPlayback={morningPlayback}
         onUpdate={(patch) => {
           if (patch.fontScale && patch.fontScale !== settings.fontScale) {
             setCurrentSubPage(0);
@@ -663,6 +933,10 @@ export default function App() {
           setSettings((prev) => ({ ...prev, ...patch }));
         }}
         onUpdateReminders={setReminders}
+        onUpdateMorningQuran={setMorningQuran}
+        onResetMorningResume={handleResetMorningResume}
+        onPlayMorningNow={handlePlayMorningNow}
+        onStopMorningNow={handleStopMorningNow}
         onClose={() => setSettingsOpen(false)}
       />
 
@@ -670,6 +944,36 @@ export default function App() {
         <RemindersPrompt
           isOpen={showRemindersPrompt}
           onAccept={handleAcceptReminders}
+        />
+      )}
+
+      {!showSplash && !remoteUpdate && (
+        <WhatsNewModal
+          info={whatsNew}
+          onDismiss={() => {
+            if (whatsNew) {
+              markWhatsNewSeen(whatsNew.versionCode);
+            }
+            setWhatsNew(null);
+          }}
+        />
+      )}
+
+      {!showSplash && (
+        <AppUpdateModal
+          update={remoteUpdate}
+          phase={updatePhase}
+          progress={updateProgress}
+          errorMessage={updateError}
+          onStartUpdate={() => {
+            if (remoteUpdate) void startUpdateDownload(remoteUpdate);
+          }}
+          onOpenPermissionSettings={() => {
+            void openInstallPermissionSettings();
+          }}
+          onRecheckPermissionAndContinue={() => {
+            if (remoteUpdate) void startUpdateDownload(remoteUpdate);
+          }}
         />
       )}
     </div>
