@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, RotateCcw, Volume2, X } from 'lucide-react';
+import { Bell, Check, Play, RotateCcw, Square, Volume2, X } from 'lucide-react';
 import {
   calculateAfterFajrReminder,
   formatClock,
@@ -518,6 +518,44 @@ export function SettingsModal({
                 </button>
               );
             })}
+          </div>
+
+          <div className="pt-0.5 space-y-2">
+            {morningPlayback.isPlaying || morningPlayback.isBuffering ? (
+              <button
+                type="button"
+                onClick={onStopMorningNow}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm border text-xs font-semibold cursor-pointer"
+                style={{
+                  borderColor: 'var(--accent-brass)',
+                  backgroundColor: 'var(--accent-brass-soft)',
+                  color: 'var(--text-ink)',
+                }}
+              >
+                <Square className="w-3.5 h-3.5" fill="currentColor" />
+                <span>إيقاف التلاوة الآن</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onPlayMorningNow(morningQuran.reciterId)}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm border text-xs font-semibold cursor-pointer hover:border-[var(--accent-primary)]"
+                style={{
+                  borderColor: 'var(--border-hairline)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                <Play className="w-3.5 h-3.5" fill="currentColor" />
+                <span>تشغيل الآن</span>
+              </button>
+            )}
+
+            {morningPlayback.error && (
+              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--accent-brass)' }}>
+                {morningPlayback.error}
+              </p>
+            )}
           </div>
         </div>
 

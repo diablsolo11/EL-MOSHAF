@@ -1138,6 +1138,78 @@ public class AppUpdaterPlugin extends Plugin {
         DOWNLOAD_EXECUTOR.execute(() -> {
             HttpURLConnection conn = null;
             try {
+                // 1. Primary: fetch atomic version.json from latest GitHub Release (zero API rate limit)
+                String currentUrl = "https://github.com/diablsolo11/EL-MOSHAF/releases/latest/download/version.json";
+                for (int hop = 0; hop < 6; hop++) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(7000);
+                    conn.setReadTimeout(7000);
+                    conn.setRequestProperty("User-Agent", "EL-MOSHAF-Updater/1.0");
+                    conn.connect();
+
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty()) break;
+                        currentUrl = new URL(url, loc).toString();
+                        continue;
+                    }
+
+                    if (code >= 200 && code < 300) {
+                        java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(conn.getInputStream(), "UTF-8")
+                        );
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            sb.append(line);
+                        }
+                        reader.close();
+                        conn.disconnect();
+                        conn = null;
+
+                        org.json.JSONObject json = new org.json.JSONObject(sb.toString());
+                        long vCode = json.optLong("latest_version_code", 0L);
+                        String vName = json.optString("latest_version_name", "").trim();
+                        String apkUrl = json.optString("download_url", "").trim();
+                        org.json.JSONArray notesArr = json.optJSONArray("changelog");
+                        com.getcapacitor.JSArray changelog = new com.getcapacitor.JSArray();
+                        if (notesArr != null) {
+                            for (int i = 0; i < notesArr.length(); i++) {
+                                String item = notesArr.optString(i, "").trim();
+                                if (!item.isEmpty()) changelog.put(item);
+                            }
+                        }
+
+                        if (vCode > 0 && !vName.isEmpty() && apkUrl.startsWith("https://")) {
+                            JSObject ret = new JSObject();
+                            ret.put("found", true);
+                            ret.put("versionCode", vCode);
+                            ret.put("versionName", vName);
+                            ret.put("apkUrl", apkUrl);
+                            ret.put("changelog", changelog);
+                            ret.put("tagName", "v" + vName + "+" + vCode);
+                            call.resolve(ret);
+                            return;
+                        }
+                    }
+                    break;
+                }
+
+                if (conn != null) {
+                    conn.disconnect();
+                    conn = null;
+                }
+
+                // 2. Fallback: resolve /releases/latest redirect tag directly
                 URL latestUrl = new URL("https://github.com/diablsolo11/EL-MOSHAF/releases/latest");
                 conn = (HttpURLConnection) latestUrl.openConnection();
                 conn.setInstanceFollowRedirects(false);

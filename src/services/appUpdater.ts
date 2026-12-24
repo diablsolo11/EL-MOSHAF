@@ -52,6 +52,7 @@ interface NativeAppUpdaterPlugin {
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
+    changelog?: string[];
     tagName?: string;
   }>;
   canInstallPackages(): Promise<{ allowed: boolean }>;
@@ -136,11 +137,14 @@ async function checkLatestReleaseViaNative(
     if (!res?.found || !res.apkUrl || !res.versionName) return null;
     const vCode = Number(res.versionCode);
     if (!Number.isFinite(vCode) || vCode <= installedCode) return null;
+    const notes = Array.isArray(res.changelog)
+      ? res.changelog.map((n) => String(n).trim()).filter(Boolean)
+      : [];
     return {
       versionCode: vCode,
       versionName: res.versionName,
       apkUrl: res.apkUrl,
-      notes: [],
+      notes,
       tagName: res.tagName ?? `v${res.versionName}+${vCode}`,
     };
   } catch {
@@ -149,8 +153,8 @@ async function checkLatestReleaseViaNative(
 }
 
 /**
- * Checks GitHub Releases (latest published release with signed APK attached).
- * Falls back to native redirect resolution when GitHub REST API is rate-limited.
+ * Checks GitHub Releases (native version.json first with zero API rate limits,
+ * then falls back to GitHub Releases REST API).
  * Returns null silently when offline, on web, or when already up to date.
  */
 export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
@@ -162,6 +166,12 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
   }
 
   const installed = await getInstalledVersion();
+
+  const nativeFound = await checkLatestReleaseViaNative(installed.versionCode);
+  if (nativeFound) {
+    return nativeFound;
+  }
+
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 7000);
 
@@ -172,9 +182,7 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       cache: 'no-store',
       signal: controller.signal,
     });
-    if (!res.ok) {
-      return await checkLatestReleaseViaNative(installed.versionCode);
-    }
+    if (!res.ok) return null;
 
     const release = (await res.json()) as {
       draft?: boolean;
@@ -209,7 +217,7 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       tagName: release.tag_name ?? `v${parsedTag.versionName}+${parsedTag.versionCode}`,
     };
   } catch {
-    return await checkLatestReleaseViaNative(installed.versionCode);
+    return null;
   } finally {
     window.clearTimeout(timeoutId);
   }

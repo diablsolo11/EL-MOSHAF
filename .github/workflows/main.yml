@@ -231,17 +231,30 @@ jobs:
           VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(v.versionName)")"
           VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(v.versionCode)")"
           TAG="v${VERSION_NAME}+${VERSION_CODE}"
-          node -e "const v=require('./app-version.json'); require('fs').writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));"
+          APK_NAME="EL-MOSHAF-v${VERSION_NAME}.apk"
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/v${VERSION_NAME}%2B${VERSION_CODE}/${APK_NAME}"
+          DOWNLOAD_URL="$DOWNLOAD_URL" node -e "
+            const fs = require('fs');
+            const v = require('./app-version.json');
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', JSON.stringify({
+              latest_version_code: Number(v.versionCode),
+              latest_version_name: String(v.versionName),
+              download_url: process.env.DOWNLOAD_URL,
+              changelog: Array.isArray(v.notes) ? v.notes : []
+            }, null, 2));
+          "
           RAW_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           if [ -z "$RAW_APK" ]; then
             echo "::error::No signed release APK found for GitHub Release"
             exit 1
           fi
-          RELEASE_APK="$RUNNER_TEMP/EL-MOSHAF-v${VERSION_NAME}.apk"
+          RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
+          VERSION_JSON="$RUNNER_TEMP/version.json"
           cp "$RAW_APK" "$RELEASE_APK"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" --clobber
+            gh release upload "$TAG" "$RELEASE_APK" "$VERSION_JSON" --clobber
             gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$TAG" "$RELEASE_APK" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG" "$RELEASE_APK" "$VERSION_JSON" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
