@@ -446,9 +446,14 @@ public class MorningQuranService extends Service {
     private final Runnable progressTickRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!isNormalRingerMode(MorningQuranService.this)) {
+                saveProgressNow();
+                stopPlaybackAndService();
+                return;
+            }
             if (player != null && playing) {
                 saveProgressNow();
-                handler.postDelayed(this, 8000L);
+                handler.postDelayed(this, 5000L);
             }
         }
     };
@@ -456,11 +461,9 @@ public class MorningQuranService extends Service {
     private final BroadcastReceiver ringerReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (AudioManager.RINGER_MODE_CHANGED_ACTION.equals(intent != null ? intent.getAction() : null)) {
-                if (!isNormalRingerMode(context)) {
-                    saveProgressNow();
-                    stopPlaybackAndService();
-                }
+            if (!isNormalRingerMode(context)) {
+                saveProgressNow();
+                stopPlaybackAndService();
             }
         }
     };
@@ -508,9 +511,27 @@ public class MorningQuranService extends Service {
         return activeReciter;
     }
 
-    public static boolean isNormalRingerMode(Context ctx) {
+    public static String getRingerBlockReason(Context ctx) {
         AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-        return am != null && am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL;
+        if (am == null) return "silent";
+        int mode = am.getRingerMode();
+        if (mode == AudioManager.RINGER_MODE_VIBRATE) return "vibrate";
+        if (mode != AudioManager.RINGER_MODE_NORMAL) return "silent";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                int filter = nm.getCurrentInterruptionFilter();
+                if (filter != NotificationManager.INTERRUPTION_FILTER_ALL
+                    && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+                    return "silent";
+                }
+            }
+        }
+        return null;
+    }
+
+    public static boolean isNormalRingerMode(Context ctx) {
+        return getRingerBlockReason(ctx) == null;
     }
 
     public static boolean isNetworkAvailable(Context ctx) {
@@ -550,6 +571,10 @@ public class MorningQuranService extends Service {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         ensureChannel();
         IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
+        filter.addAction("android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(ringerReceiver, filter, Context.RECEIVER_EXPORTED);
         } else {
@@ -599,13 +624,15 @@ public class MorningQuranService extends Service {
             activeSurah = Math.max(1, Math.min(114, defaultSurah));
         }
 
+        // Always satisfy startForeground before any early stop on Android 8+
+        startInForeground(buildNotification());
+
         if (!isNetworkAvailable(this) || !isNormalRingerMode(this)) {
             stopPlaybackAndService();
             return START_NOT_STICKY;
         }
 
         activePositionMs = seekMs;
-        startInForeground(buildNotification());
         scheduleSessionTimer(durationMin);
         beginStreaming(activeReciter, activeSurah, seekMs);
         return START_NOT_STICKY;
@@ -733,7 +760,7 @@ public class MorningQuranService extends Service {
                 buffering = false;
                 playing = true;
                 mp.start();
-                handler.postDelayed(progressTickRunnable, 8000L);
+                handler.postDelayed(progressTickRunnable, 5000L);
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) nm.notify(NOTIF_ID, buildNotification());
             });
@@ -990,9 +1017,10 @@ public class MorningQuranPlugin extends Plugin {
     public void playNow(PluginCall call) {
         Context ctx = getContext();
         JSObject ret = new JSObject();
-        if (!MorningQuranService.isNormalRingerMode(ctx)) {
+        String ringerBlock = MorningQuranService.getRingerBlockReason(ctx);
+        if (ringerBlock != null) {
             ret.put("started", false);
-            ret.put("reason", "silent");
+            ret.put("reason", ringerBlock);
             call.resolve(ret);
             return;
         }

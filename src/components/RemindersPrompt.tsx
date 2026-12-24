@@ -12,7 +12,7 @@ interface RemindersPromptProps {
  * reminders and optionally enable daily morning Quran audio (controllable anytime in Settings).
  */
 export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
-  const [enableMorning, setEnableMorning] = useState(false);
+  const [enableMorning, setEnableMorning] = useState(true);
 
   if (!isOpen) return null;
   const fajr = calculateAfterFajrReminder();
@@ -89,9 +89,9 @@ export function RemindersPrompt({ isOpen, onAccept }: RemindersPromptProps) {
             style={{ borderColor: 'var(--border-hairline)' }}
           >
             <div className="min-w-0">
-              <div className="font-medium">تلاوة الصباح بالإنترنت (اختياري)</div>
+              <div className="font-medium">تلاوة الصباح بالإنترنت (منفصلة عن المصحف)</div>
               <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                08:00 · مؤقت 30 دقيقة · في الوضع العام فقط
+                08:00 · مدة 30 دقيقة · في الوضع العام فقط (لا تعمل بالصامت أو الاهتزاز)
               </div>
             </div>
             <button

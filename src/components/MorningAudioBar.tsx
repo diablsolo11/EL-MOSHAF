@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Play, Square, Volume2 } from 'lucide-react';
 import { getSurahMeta, toArabicDigits } from '../data/quranMeta';
 import { getMorningReciter, type MorningPlaybackState } from '../services/morningQuran';
@@ -23,19 +24,27 @@ export function MorningAudioBar({
   onNextSurah,
   onPrevSurah,
 }: MorningAudioBarProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const visible =
     playback.isPlaying ||
     playback.isBuffering ||
     playback.blockedAutoplay ||
     Boolean(playback.error);
 
+  useEffect(() => {
+    if (!visible || !playback.endsAtMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 20_000);
+    return () => window.clearInterval(id);
+  }, [visible, playback.endsAtMs]);
+
   if (!visible) return null;
 
   const surahName = getSurahMeta(playback.surahNumber)?.name ?? 'الفاتحة';
   const reciter = getMorningReciter(playback.reciterId);
   const remainingMinutes =
-    playback.endsAtMs && playback.endsAtMs > Date.now()
-      ? Math.max(1, Math.ceil((playback.endsAtMs - Date.now()) / 60_000))
+    playback.endsAtMs && playback.endsAtMs > nowMs
+      ? Math.max(1, Math.ceil((playback.endsAtMs - nowMs) / 60_000))
       : null;
 
   return (

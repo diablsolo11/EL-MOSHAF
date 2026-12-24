@@ -343,11 +343,13 @@ class MorningQuranController {
         });
         if (!res?.started) {
           const msg =
-            res?.reason === 'silent'
-              ? 'الهاتف في وضع الصامت — تلاوة الصباح تعمل في الوضع العام فقط'
-              : res?.reason === 'offline'
-                ? 'تلاوة الصباح تتطلب اتصالاً بالإنترنت'
-                : 'تعذر بدء التلاوة حالياً';
+            res?.reason === 'vibrate'
+              ? 'الهاتف في وضع الاهتزاز — التلاوة تعمل في الوضع العام فقط'
+              : res?.reason === 'silent'
+                ? 'الهاتف في وضع الصامت — التلاوة تعمل في الوضع العام فقط'
+                : res?.reason === 'offline'
+                  ? 'تلاوة الصباح تتطلب اتصالاً بالإنترنت'
+                  : 'تعذر بدء التلاوة حالياً';
           this.update({
             isPlaying: false,
             isBuffering: false,

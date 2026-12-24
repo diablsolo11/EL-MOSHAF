@@ -759,6 +759,35 @@ export default function App() {
     showToast('تمت إعادة تلاوة الصباح إلى سورة الفاتحة');
   }, [showToast]);
 
+  const handleSelectMorningSurah = useCallback(
+    (surahNumber: number) => {
+      const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber || 1)));
+      setMorningQuran((prev) => {
+        const next = { ...prev, resumeSurah: safeSurah, resumePositionMs: 0 };
+        saveMorningQuran(next);
+        void syncNativeMorningSchedule(next, true);
+        return next;
+      });
+      if (morningPlayback.isPlaying || morningPlayback.isBuffering) {
+        void morningQuranController.play(
+          morningQuran.reciterId,
+          safeSurah,
+          0,
+          morningQuran.durationMinutes,
+        );
+      }
+      const name = getSurahMeta(safeSurah)?.name ?? '';
+      showToast(`تبدأ تلاوة الصباح من سورة ${name}`);
+    },
+    [
+      morningPlayback.isPlaying,
+      morningPlayback.isBuffering,
+      morningQuran.reciterId,
+      morningQuran.durationMinutes,
+      showToast,
+    ],
+  );
+
   // Keyboard arrow navigation (RTL)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -934,6 +963,7 @@ export default function App() {
         }}
         onUpdateReminders={setReminders}
         onUpdateMorningQuran={setMorningQuran}
+        onSelectMorningSurah={handleSelectMorningSurah}
         onResetMorningResume={handleResetMorningResume}
         onPlayMorningNow={handlePlayMorningNow}
         onStopMorningNow={handleStopMorningNow}

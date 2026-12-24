@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bell, Check, Play, RotateCcw, Square, Volume2, X } from 'lucide-react';
-import { getSurahMeta } from '../data/quranMeta';
+import { getSurahMeta, SURAHS_META } from '../data/quranMeta';
 import {
   calculateAfterFajrReminder,
   formatClock,
@@ -33,6 +33,7 @@ interface SettingsModalProps {
   onUpdate: (patch: Partial<ReaderSettings>) => void;
   onUpdateReminders: (next: RemindersConfig) => void;
   onUpdateMorningQuran: (next: MorningQuranConfig) => void;
+  onSelectMorningSurah: (surahNumber: number) => void;
   onResetMorningResume: () => void;
   onPlayMorningNow: (reciterId: MorningReciterId) => void;
   onStopMorningNow: () => void;
@@ -91,6 +92,7 @@ export function SettingsModal({
   onUpdate,
   onUpdateReminders,
   onUpdateMorningQuran,
+  onSelectMorningSurah,
   onResetMorningResume,
   onPlayMorningNow,
   onStopMorningNow,
@@ -445,8 +447,8 @@ export function SettingsModal({
                 <h3 className="text-sm font-semibold" style={{ color: 'var(--text-ink)' }}>
                   تلاوة الصباح بالإنترنت
                 </h3>
-                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  اختيارية · تعمل بالوضع العام فقط وتكمل يومياً من حيث توقفت
+                <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  منفصلة عن المصحف · تعمل في الوضع العام فقط (لا تعمل في الصامت أو الاهتزاز) وتكمل يومياً من حيث توقفت
                 </p>
               </div>
             </div>
@@ -603,25 +605,54 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* Independent Saved Resume Position */}
-          <div
-            className="flex items-center justify-between gap-2 text-[11px]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <span>
-              التوقف المحفوظ: <strong style={{ color: 'var(--text-ink)' }}>سورة {resumeSurahName}</strong>
-            </span>
-            {(morningQuran.resumeSurah > 1 || morningQuran.resumePositionMs > 0) && (
-              <button
-                type="button"
-                onClick={onResetMorningResume}
-                className="inline-flex items-center gap-1 cursor-pointer hover:underline"
-                style={{ color: 'var(--accent-brass)' }}
+          {/* Independent Saved Resume Surah Picker */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label
+                htmlFor="morning-surah-select"
+                className="text-[11px]"
+                style={{ color: 'var(--text-muted)' }}
               >
-                <RotateCcw className="w-3 h-3" />
-                <span>البدء من الفاتحة</span>
-              </button>
-            )}
+                البدء / الاستئناف من سورة:
+              </label>
+              <select
+                id="morning-surah-select"
+                value={morningQuran.resumeSurah}
+                onChange={(e) => onSelectMorningSurah(Number(e.target.value))}
+                className="px-2.5 py-1.5 text-xs rounded-sm border focus:outline-none focus:border-[var(--accent-primary)] min-h-[36px]"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-ink)',
+                }}
+              >
+                {SURAHS_META.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {s.number}. سورة {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <span>
+                التوقف المحفوظ: <strong style={{ color: 'var(--text-ink)' }}>سورة {resumeSurahName}</strong>
+              </span>
+              {(morningQuran.resumeSurah > 1 || morningQuran.resumePositionMs > 0) && (
+                <button
+                  type="button"
+                  onClick={onResetMorningResume}
+                  className="inline-flex items-center gap-1 cursor-pointer hover:underline"
+                  style={{ color: 'var(--accent-brass)' }}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>البدء من الفاتحة</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Instant Test / Stop Action */}
