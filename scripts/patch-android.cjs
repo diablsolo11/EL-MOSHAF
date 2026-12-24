@@ -420,6 +420,7 @@ public class MorningQuranService extends Service {
     public static final String EXTRA_SURAH = "surahNumber";
     public static final String EXTRA_POSITION_MS = "positionMs";
     public static final String EXTRA_DURATION_MIN = "durationMinutes";
+    public static final String EXTRA_IGNORE_RINGER_MODE = "ignoreRingerMode";
 
     private static final String CHANNEL_ID = "elmoshaf_morning_audio";
     private static final int NOTIF_ID = 4105;
@@ -430,6 +431,7 @@ public class MorningQuranService extends Service {
     private static volatile int activePositionMs = 0;
     private static volatile long activeEndsAtMs = 0L;
     private static volatile String activeReciter = "ar.yasserdosari";
+    private static volatile boolean ignoreRingerMode = false;
     private static volatile MorningQuranService activeInstance = null;
 
     private MediaPlayer player;
@@ -446,7 +448,7 @@ public class MorningQuranService extends Service {
     private final Runnable progressTickRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!isNormalRingerMode(MorningQuranService.this)) {
+            if (!ignoreRingerMode && !isNormalRingerMode(MorningQuranService.this)) {
                 saveProgressNow();
                 stopPlaybackAndService();
                 return;
@@ -461,7 +463,7 @@ public class MorningQuranService extends Service {
     private final BroadcastReceiver ringerReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (!isNormalRingerMode(context)) {
+            if (!ignoreRingerMode && !isNormalRingerMode(context)) {
                 saveProgressNow();
                 stopPlaybackAndService();
             }
@@ -477,7 +479,7 @@ public class MorningQuranService extends Service {
             player.pause();
             playing = false;
         } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN && player != null && !player.isPlaying()) {
-            if (isNormalRingerMode(this)) {
+            if (ignoreRingerMode || isNormalRingerMode(this)) {
                 player.start();
                 playing = true;
             } else {
@@ -619,15 +621,17 @@ public class MorningQuranService extends Service {
             activeSurah = Math.max(1, Math.min(114, intent.getIntExtra(EXTRA_SURAH, defaultSurah)));
             seekMs = Math.max(0, intent.getIntExtra(EXTRA_POSITION_MS, defaultPosMs));
             durationMin = Math.max(5, Math.min(180, intent.getIntExtra(EXTRA_DURATION_MIN, defaultDuration)));
+            ignoreRingerMode = intent.getBooleanExtra(EXTRA_IGNORE_RINGER_MODE, false);
         } else {
             activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : "ar.yasserdosari";
             activeSurah = Math.max(1, Math.min(114, defaultSurah));
+            ignoreRingerMode = false;
         }
 
         // Always satisfy startForeground before any early stop on Android 8+
         startInForeground(buildNotification());
 
-        if (!isNetworkAvailable(this) || !isNormalRingerMode(this)) {
+        if (!isNetworkAvailable(this) || (!ignoreRingerMode && !isNormalRingerMode(this))) {
             stopPlaybackAndService();
             return START_NOT_STICKY;
         }
@@ -729,7 +733,7 @@ public class MorningQuranService extends Service {
         playing = false;
         pendingSeekMs = Math.max(0, seekMs);
 
-        if (!isNormalRingerMode(this) || !isNetworkAvailable(this)) {
+        if ((!ignoreRingerMode && !isNormalRingerMode(this)) || !isNetworkAvailable(this)) {
             stopPlaybackAndService();
             return;
         }
@@ -749,7 +753,7 @@ public class MorningQuranService extends Service {
             );
             player.setDataSource(buildStreamUrl(reciter, surah));
             player.setOnPreparedListener(mp -> {
-                if (!isNormalRingerMode(this)) {
+                if (!ignoreRingerMode && !isNormalRingerMode(this)) {
                     stopPlaybackAndService();
                     return;
                 }
@@ -767,7 +771,7 @@ public class MorningQuranService extends Service {
             player.setOnCompletionListener(mp -> {
                 int nextSurah = activeSurah >= 114 ? 1 : activeSurah + 1;
                 persistResume(this, nextSurah, 0);
-                if (isNetworkAvailable(this) && isNormalRingerMode(this)) {
+                if (isNetworkAvailable(this) && (ignoreRingerMode || isNormalRingerMode(this))) {
                     beginStreaming(activeReciter, nextSurah, 0);
                 } else {
                     stopPlaybackAndService();
@@ -899,6 +903,7 @@ public class MorningQuranReceiver extends BroadcastReceiver {
                 svc.putExtra(MorningQuranService.EXTRA_SURAH, resumeSurah);
                 svc.putExtra(MorningQuranService.EXTRA_POSITION_MS, resumePositionMs);
                 svc.putExtra(MorningQuranService.EXTRA_DURATION_MIN, durationMinutes);
+                svc.putExtra(MorningQuranService.EXTRA_IGNORE_RINGER_MODE, false);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(svc);
                 } else {
@@ -1017,12 +1022,15 @@ public class MorningQuranPlugin extends Plugin {
     public void playNow(PluginCall call) {
         Context ctx = getContext();
         JSObject ret = new JSObject();
-        String ringerBlock = MorningQuranService.getRingerBlockReason(ctx);
-        if (ringerBlock != null) {
-            ret.put("started", false);
-            ret.put("reason", ringerBlock);
-            call.resolve(ret);
-            return;
+        boolean ignoreRingerMode = !Boolean.FALSE.equals(call.getBoolean("ignoreRingerMode", true));
+        if (!ignoreRingerMode) {
+            String ringerBlock = MorningQuranService.getRingerBlockReason(ctx);
+            if (ringerBlock != null) {
+                ret.put("started", false);
+                ret.put("reason", ringerBlock);
+                call.resolve(ret);
+                return;
+            }
         }
         if (!MorningQuranService.isNetworkAvailable(ctx)) {
             ret.put("started", false);
@@ -1044,6 +1052,7 @@ public class MorningQuranPlugin extends Plugin {
         svc.putExtra(MorningQuranService.EXTRA_SURAH, surahNumber);
         svc.putExtra(MorningQuranService.EXTRA_POSITION_MS, positionMs);
         svc.putExtra(MorningQuranService.EXTRA_DURATION_MIN, durationMinutes);
+        svc.putExtra(MorningQuranService.EXTRA_IGNORE_RINGER_MODE, ignoreRingerMode);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ctx.startForegroundService(svc);
         } else {

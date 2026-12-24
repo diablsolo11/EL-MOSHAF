@@ -65,6 +65,7 @@ interface NativeMorningQuranPlugin {
     surahNumber: number;
     positionMs: number;
     durationMinutes: number;
+    ignoreRingerMode?: boolean;
   }) => Promise<{ started: boolean; reason?: string }>;
   stopNow: () => Promise<{ surahNumber?: number; positionMs?: number } | void>;
   getStatus: () => Promise<NativeMorningStatus>;
@@ -303,6 +304,7 @@ class MorningQuranController {
     positionMs: number = 0,
     durationMinutes: number = 30,
     resetTimer: boolean = true,
+    ignoreRingerMode: boolean = true,
   ): Promise<boolean> {
     const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber || 1)));
     const safePosMs = Math.max(0, Math.floor(positionMs || 0));
@@ -340,6 +342,7 @@ class MorningQuranController {
           surahNumber: safeSurah,
           positionMs: safePosMs,
           durationMinutes: safeDuration,
+          ignoreRingerMode,
         });
         if (!res?.started) {
           const msg =
