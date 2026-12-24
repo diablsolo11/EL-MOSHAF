@@ -1,16 +1,17 @@
 {
-  "latest_version_code": 15,
-  "latest_version_name": "1.1.13",
-  "min_native_version_code": 14,
+  "latest_version_code": 16,
+  "latest_version_name": "1.1.14",
+  "min_native_version_code": 16,
   "vendor_asset": "assets/vendor-D3J3n9xW.js",
-  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-v1.1.13.apk",
-  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-patch-v1.1.13.zip",
-  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.13%2B15/EL-MOSHAF-delta-v1.1.13.zip",
-  "apk_size_bytes": 7383154,
-  "patch_size_bytes": 138017,
-  "delta_size_bytes": 53511,
+  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.14%2B16/EL-MOSHAF-v1.1.14.apk",
+  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.14%2B16/EL-MOSHAF-patch-v1.1.14.zip",
+  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.14%2B16/EL-MOSHAF-delta-v1.1.14.zip",
+  "apk_size_bytes": 7385857,
+  "patch_size_bytes": 138325,
+  "delta_size_bytes": 53819,
   "changelog": [
-    "إصلاح ترتيب عرض حجم التحميل ونسبة التقدم في نافذة التحديث باللغة العربية",
-    "توضيح سبب حجم التحديث الكامل عند ترقية المحرك الداخلي مقارنة بالتحديثات الخفيفة (~52 KB)"
+    "إضافة صوت القارئ الشيخ خالد الجليل مع خادم احتياطي سريع للتشغيل داخل التطبيق وفي الخلفية",
+    "تحديث وتثبيت تلقائي عبر الواي فاي بين الساعة 12 ليلاً و5 صباحاً",
+    "تحديث يدوي نهاراً من 5 صباحاً إلى 12 ليلاً مع إشعار فوري حتى لو كان التطبيق مغلقاً أو محذوفاً من الذاكرة"
   ]
 }
