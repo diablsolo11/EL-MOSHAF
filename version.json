@@ -1,11 +1,15 @@
 {
-  "latest_version_code": 11,
-  "latest_version_name": "1.1.9",
-  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.9%2B11/EL-MOSHAF-v1.1.9.apk",
+  "latest_version_code": 12,
+  "latest_version_name": "1.1.10",
+  "min_native_version_code": 12,
+  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.10%2B12/EL-MOSHAF-v1.1.10.apk",
+  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.10%2B12/EL-MOSHAF-patch-v1.1.10.zip",
+  "apk_size_bytes": 4967570,
+  "patch_size_bytes": 137292,
   "changelog": [
-    "إظهار فواصل الأحزاب والثمن والربع والنصف والسجدات بوضوح داخل صفحات المصحف وإطارها",
-    "إضافة القارئ الشيخ عبد الرحمن السديس مع تحسين استهلاك البيانات والإنترنت",
-    "تحديث مستمر في الخلفية مع شريط تقدم وإشعارات يبقى فعالاً حتى عند مغادرة التطبيق",
-    "تحسينات شاملة لسرعة التحديثات وتحقيق الاستقرار على جميع هواتف أندرويد"
+    "استمرار تنزيل التحديث في الخلفية مع شريط تقدم وإشعار مباشر حتى عند مغادرة التطبيق",
+    "دعم التحديثات الخفيفة لتحميل التعديلات الجديدة فقط في التحديثات القادمة وتوفير الإنترنت",
+    "إصلاح تلاوة الشيخ عبد الرحمن السديس وضمان حفظ اختيار القارئ بشكل صحيح",
+    "تحسين سرعة وموثوقية اكتشاف التحديثات التلقائي وإظهار فواصل الأحزاب والسجدات داخل الصفحات"
   ]
 }
