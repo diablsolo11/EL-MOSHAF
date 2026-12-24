@@ -1009,11 +1009,6 @@ export default function App() {
           setIndexOpen(true);
           setHudVisible(false);
         }}
-        onOpenHizb={() => {
-          setIndexTab('hizb');
-          setIndexOpen(true);
-          setHudVisible(false);
-        }}
         onOpenTafsir={() => {
           if (currentPage === KHATM_DUA_PAGE) {
             showToast('هذه صفحة دعاء ختم القرآن');

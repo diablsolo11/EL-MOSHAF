@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BASMALA_TEXT,
   getRevelationLabel,
@@ -6,9 +6,22 @@ import {
   stripLeadingBasmala,
   toArabicDigits,
 } from '../data/quranMeta';
+import {
+  collectPageMarkerBadges,
+  getQuarterStartMarker,
+  resolveRubSymbolMarker,
+  type MushafMarkerKind,
+} from '../data/quranMarkers';
 import type { FontScaleMode, QuranAyah } from '../types/quran';
 import type { LargeSlide } from '../services/largePagination';
-import { AyahMedallion, FrameDivider, SurahHeaderCartouche } from './Ornaments';
+import {
+  AyahMedallion,
+  FrameDivider,
+  MushafDivisionMark,
+  MushafSajdaMark,
+  PageFrameMarkerBadge,
+  SurahHeaderCartouche,
+} from './Ornaments';
 
 interface MushafPageViewProps {
   page: number;
@@ -48,6 +61,35 @@ function cacheFit(key: string, value: FitMetrics) {
     if (firstKey !== undefined) FIT_CACHE.delete(firstKey);
   }
   FIT_CACHE.set(key, value);
+}
+
+/** Renders verse text while replacing raw `۞` and `۩` markers with crisp Mushaf ornaments */
+function renderAyahTextWithMarkers(
+  text: string,
+  globalAyahNumber: number,
+  hizbQuarter: number,
+): ReactNode {
+  if (!text.includes('\u06DE') && !text.includes('\u06E9')) {
+    return text;
+  }
+
+  const parts = text.split(/(\u06DE|\u06E9)/g);
+  return parts.map((part, idx) => {
+    if (part === '\u06DE') {
+      const badge = resolveRubSymbolMarker(globalAyahNumber, hizbQuarter);
+      return (
+        <MushafDivisionMark
+          key={`div-${globalAyahNumber}-${idx}`}
+          kind={badge.kind as Exclude<MushafMarkerKind, 'sajda'>}
+          label={badge.shortLabel}
+        />
+      );
+    }
+    if (part === '\u06E9') {
+      return <MushafSajdaMark key={`sajda-${globalAyahNumber}-${idx}`} />;
+    }
+    return part;
+  });
 }
 
 /**
@@ -98,7 +140,30 @@ export const MushafPageView = memo(function MushafPageView({
     return unique.join(' · ');
   }, [groups, largeSlide]);
 
-  const currentHizb = Math.ceil((ayahs[0]?.hizbQuarter ?? 1) / 4);
+  const activeHizbQuarter =
+    largeSlide?.groups[0]?.segments[0]?.hizbQuarter ?? ayahs[0]?.hizbQuarter ?? 1;
+  const currentHizb = Math.max(1, Math.ceil(activeHizbQuarter / 4));
+
+  const pageMarkers = useMemo(() => {
+    if (largeSlide) {
+      const items = largeSlide.groups.flatMap((g) =>
+        g.segments.map((seg) => ({
+          globalAyahNumber: seg.globalAyahNumber,
+          hizbQuarter: seg.hizbQuarter,
+          text: seg.text,
+        })),
+      );
+      return collectPageMarkerBadges(items);
+    }
+    return collectPageMarkerBadges(
+      ayahs.map((a) => ({
+        globalAyahNumber: a.number,
+        hizbQuarter: a.hizbQuarter ?? 1,
+        text: a.text,
+      })),
+    );
+  }, [ayahs, largeSlide]);
+
   const isOpeningSpread = page === 1 || page === 2;
 
   const [renderMetrics, setRenderMetrics] = useState<FitMetrics>(() => ({
@@ -141,7 +206,7 @@ export const MushafPageView = memo(function MushafPageView({
         return;
       }
 
-      const cacheKey = `${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}:${fontScale}`;
+      const cacheKey = `v2:${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}:${fontScale}`;
       const cached = FIT_CACHE.get(cacheKey);
       if (cached) {
         inner.style.fontSize = `${cached.fs}px`;
@@ -283,16 +348,27 @@ export const MushafPageView = memo(function MushafPageView({
         className="border rounded-sm px-2 sm:px-5 py-1.5 sm:py-2.5 h-full flex flex-col justify-between overflow-hidden"
         style={{ borderColor: 'var(--border-frame)' }}
       >
-        {/* Compact Page Header Metadata */}
+        {/* Compact Page Header Metadata & Mushaf Frame Marker Badges */}
         <header
-          className="flex items-center justify-between gap-4 pb-1 mb-1 border-b text-[11px] sm:text-xs font-amiri shrink-0 pointer-events-none"
+          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-1 mb-1 border-b text-[11px] sm:text-xs font-amiri shrink-0 pointer-events-none"
           style={{
             borderColor: 'var(--border-hairline)',
             color: 'var(--text-secondary)',
           }}
         >
-          <span className="truncate">سورة {headerSurahNames}</span>
-          <span className="whitespace-nowrap shrink-0 tabular-nums">
+          <span className="truncate max-w-[65%] sm:max-w-none">سورة {headerSurahNames}</span>
+          {pageMarkers.length > 0 && (
+            <div className="flex items-center justify-center gap-1 flex-wrap order-3 sm:order-2 w-full sm:w-auto">
+              {pageMarkers.map((m) => (
+                <PageFrameMarkerBadge
+                  key={`${m.kind}-${m.shortLabel}`}
+                  kind={m.kind}
+                  label={m.label}
+                />
+              ))}
+            </div>
+          )}
+          <span className="whitespace-nowrap shrink-0 tabular-nums order-2 sm:order-3">
             الحزب {toArabicDigits(currentHizb)}
           </span>
         </header>
@@ -311,107 +387,129 @@ export const MushafPageView = memo(function MushafPageView({
             }}
           >
             {largeSlide ? (
-              largeSlide.groups.map((group) => (
-                <section key={`${page}-${largeSlide.slideIndex}-${group.surahNumber}`} className="mb-1.5 last:mb-0">
-                  {group.startsHere && (
-                    <>
-                      <SurahHeaderCartouche
-                        name={group.surahName}
-                        surahNumber={group.surahNumber}
-                        revelationLabel={getRevelationLabel(group.revelationType)}
-                        ayahCount={group.ayahCount}
-                      />
-                      {group.surahNumber !== 9 && (
-                        <div
-                          className="font-quran text-center my-1"
-                          style={{
-                            fontSize: '0.88em',
-                            lineHeight: 1.55,
-                            color: 'var(--text-ink)',
-                          }}
-                        >
-                          {BASMALA_TEXT}
-                        </div>
-                      )}
-                    </>
-                  )}
+              largeSlide.groups.map((group) => {
+                const firstSeg = group.segments[0];
+                const surahQuarterBadge =
+                  group.startsHere && firstSeg
+                    ? getQuarterStartMarker(firstSeg.globalAyahNumber)
+                    : null;
 
-                  <p
-                    className={`font-quran ${
-                      isOpeningSpread && largeSlide.totalSlides === 1
-                        ? 'text-center'
-                        : 'mushaf-text-flow'
-                    }`}
-                    style={{
-                      color: 'var(--text-ink)',
-                    }}
-                  >
-                    {group.segments.map((seg) => (
-                      <span key={seg.key}>
-                        {seg.text}
-                        {seg.showMedallion ? (
-                          <>
-                            <AyahMedallion number={seg.ayahNumberInSurah} />{' '}
-                          </>
-                        ) : (
-                          ' '
+                return (
+                  <section key={`${page}-${largeSlide.slideIndex}-${group.surahNumber}`} className="mb-1.5 last:mb-0">
+                    {group.startsHere && (
+                      <>
+                        <SurahHeaderCartouche
+                          name={group.surahName}
+                          surahNumber={group.surahNumber}
+                          revelationLabel={getRevelationLabel(group.revelationType)}
+                          ayahCount={group.ayahCount}
+                          divisionLabel={surahQuarterBadge?.label}
+                        />
+                        {group.surahNumber !== 9 && (
+                          <div
+                            className="font-quran text-center my-1"
+                            style={{
+                              fontSize: '0.88em',
+                              lineHeight: 1.55,
+                              color: 'var(--text-ink)',
+                            }}
+                          >
+                            {BASMALA_TEXT}
+                          </div>
                         )}
-                      </span>
-                    ))}
-                  </p>
-                </section>
-              ))
-            ) : (
-              groups.map((group) => (
-                <section key={`${page}-${group.surahNumber}`} className="mb-1 last:mb-0">
-                  {group.startsHere && (
-                    <>
-                      <SurahHeaderCartouche
-                        name={group.surahName}
-                        surahNumber={group.surahNumber}
-                        revelationLabel={getRevelationLabel(group.revelationType)}
-                        ayahCount={group.ayahCount}
-                      />
-                      {group.surahNumber !== 9 && (
-                        <div
-                          className="font-quran text-center my-1"
-                          style={{
-                            fontSize: '0.9em',
-                            lineHeight: 1.55,
-                            color: 'var(--text-ink)',
-                          }}
-                        >
-                          {BASMALA_TEXT}
-                        </div>
-                      )}
-                    </>
-                  )}
+                      </>
+                    )}
 
-                  <p
-                    className={`font-quran ${
-                      isOpeningSpread ? 'text-center' : 'mushaf-text-flow'
-                    }`}
-                    style={{
-                      color: 'var(--text-ink)',
-                    }}
-                  >
-                    {group.ayahs.map((ayah) => {
-                      const displayText = stripLeadingBasmala(
-                        ayah.text,
-                        group.surahNumber,
-                        ayah.numberInSurah,
-                      );
-
-                      return (
-                        <span key={ayah.number}>
-                          {displayText}
-                          <AyahMedallion number={ayah.numberInSurah} />{' '}
+                    <p
+                      className={`font-quran ${
+                        isOpeningSpread && largeSlide.totalSlides === 1
+                          ? 'text-center'
+                          : 'mushaf-text-flow'
+                      }`}
+                      style={{
+                        color: 'var(--text-ink)',
+                      }}
+                    >
+                      {group.segments.map((seg) => (
+                        <span key={seg.key}>
+                          {renderAyahTextWithMarkers(seg.text, seg.globalAyahNumber, seg.hizbQuarter)}
+                          {seg.showMedallion ? (
+                            <>
+                              <AyahMedallion number={seg.ayahNumberInSurah} />{' '}
+                            </>
+                          ) : (
+                            ' '
+                          )}
                         </span>
-                      );
-                    })}
-                  </p>
-                </section>
-              ))
+                      ))}
+                    </p>
+                  </section>
+                );
+              })
+            ) : (
+              groups.map((group) => {
+                const firstAyah = group.ayahs[0];
+                const surahQuarterBadge =
+                  group.startsHere && firstAyah
+                    ? getQuarterStartMarker(firstAyah.number)
+                    : null;
+
+                return (
+                  <section key={`${page}-${group.surahNumber}`} className="mb-1 last:mb-0">
+                    {group.startsHere && (
+                      <>
+                        <SurahHeaderCartouche
+                          name={group.surahName}
+                          surahNumber={group.surahNumber}
+                          revelationLabel={getRevelationLabel(group.revelationType)}
+                          ayahCount={group.ayahCount}
+                          divisionLabel={surahQuarterBadge?.label}
+                        />
+                        {group.surahNumber !== 9 && (
+                          <div
+                            className="font-quran text-center my-1"
+                            style={{
+                              fontSize: '0.9em',
+                              lineHeight: 1.55,
+                              color: 'var(--text-ink)',
+                            }}
+                          >
+                            {BASMALA_TEXT}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <p
+                      className={`font-quran ${
+                        isOpeningSpread ? 'text-center' : 'mushaf-text-flow'
+                      }`}
+                      style={{
+                        color: 'var(--text-ink)',
+                      }}
+                    >
+                      {group.ayahs.map((ayah) => {
+                        const displayText = stripLeadingBasmala(
+                          ayah.text,
+                          group.surahNumber,
+                          ayah.numberInSurah,
+                        );
+
+                        return (
+                          <span key={ayah.number}>
+                            {renderAyahTextWithMarkers(
+                              displayText,
+                              ayah.number,
+                              ayah.hizbQuarter ?? 1,
+                            )}
+                            <AyahMedallion number={ayah.numberInSurah} />{' '}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  </section>
+                );
+              })
             )}
           </div>
         </div>

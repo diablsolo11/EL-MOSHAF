@@ -724,16 +724,16 @@ public class MorningQuranService extends Service {
         if (intent != null) {
             String reciter = intent.getStringExtra(EXTRA_RECITER);
             if (reciter != null && !reciter.isEmpty()) {
-                activeReciter = "ar.mahermuaiqly".equals(reciter) ? "ar.mahermuaiqly" : "ar.yasserdosari";
+                activeReciter = "ar.mahermuaiqly".equals(reciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(reciter) ? "ar.sudais" : "ar.yasserdosari");
             } else {
-                activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : "ar.yasserdosari";
+                activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(defaultReciter) ? "ar.sudais" : "ar.yasserdosari");
             }
             activeSurah = Math.max(1, Math.min(114, intent.getIntExtra(EXTRA_SURAH, defaultSurah)));
             seekMs = Math.max(0, intent.getIntExtra(EXTRA_POSITION_MS, defaultPosMs));
             durationMin = Math.max(5, Math.min(180, intent.getIntExtra(EXTRA_DURATION_MIN, defaultDuration)));
             ignoreRingerMode = intent.getBooleanExtra(EXTRA_IGNORE_RINGER_MODE, false);
         } else {
-            activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : "ar.yasserdosari";
+            activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(defaultReciter) ? "ar.sudais" : "ar.yasserdosari");
             activeSurah = Math.max(1, Math.min(114, defaultSurah));
             ignoreRingerMode = false;
         }
@@ -794,7 +794,7 @@ public class MorningQuranService extends Service {
     }
 
     private Notification buildNotification() {
-        String reciterLabel = "ar.mahermuaiqly".equals(activeReciter) ? "ماهر المعيقلي" : "ياسر الدوسري";
+        String reciterLabel = "ar.mahermuaiqly".equals(activeReciter) ? "ماهر المعيقلي" : ("ar.sudais".equals(activeReciter) ? "عبد الرحمن السديس" : "ياسر الدوسري");
 
         Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (openIntent == null) openIntent = new Intent(this, MainActivity.class);
@@ -833,12 +833,16 @@ public class MorningQuranService extends Service {
         if (useBackupMirror) {
             String backupBase = "ar.mahermuaiqly".equals(reciter)
                 ? "https://download.quranicaudio.com/quran/maher_256/"
-                : "https://download.quranicaudio.com/quran/yasser_ad-dussary/";
+                : ("ar.sudais".equals(reciter)
+                    ? "https://download.quranicaudio.com/quran/abdul_rahman_sudais/Rewayat-Hafs-A-n-Assem/"
+                    : "https://download.quranicaudio.com/quran/yasser_ad-dussary/");
             return backupBase + padded + ".mp3";
         }
         String primaryBase = "ar.mahermuaiqly".equals(reciter)
             ? "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/"
-            : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/";
+            : ("ar.sudais".equals(reciter)
+                ? "https://cdn.mp3quran.net/audio/sds/r1/"
+                : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/");
         return primaryBase + padded + ".mp3";
     }
 

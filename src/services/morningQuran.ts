@@ -23,6 +23,13 @@ export const MORNING_RECITERS: MorningReciterInfo[] = [
     mp3BaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1',
     backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/maher_256',
   },
+  {
+    id: 'ar.sudais',
+    name: 'عبد الرحمن السديس',
+    subtitle: 'تلاوة الحرم المكي (اقتصادية)',
+    mp3BaseUrl: 'https://server11.mp3quran.net/sds',
+    backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/abdul_rahman_sudais',
+  },
 ];
 
 export const MORNING_DURATION_OPTIONS: Array<{ minutes: number; label: string }> = [

@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { toArabicDigits } from '../data/quranMeta';
+import type { MushafMarkerKind } from '../data/quranMarkers';
 
 interface AyahMedallionProps {
   number: number;
@@ -164,6 +165,7 @@ interface SurahHeaderCartoucheProps {
   surahNumber: number;
   revelationLabel: string;
   ayahCount: number;
+  divisionLabel?: string;
 }
 
 /**
@@ -175,13 +177,16 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
   surahNumber,
   revelationLabel,
   ayahCount,
+  divisionLabel,
 }: SurahHeaderCartoucheProps) {
   const cleanTitle = name.replace(/^سُورَةُ\s*/u, '').trim();
 
   return (
     <div
       className="my-1 sm:my-1.5 select-none pointer-events-none"
-      aria-label={`سورة ${cleanTitle} - ${revelationLabel} - ${ayahCount} آية - ترتيبها ${surahNumber}`}
+      aria-label={`سورة ${cleanTitle} - ${revelationLabel} - ${ayahCount} آية - ترتيبها ${surahNumber}${
+        divisionLabel ? ` - ${divisionLabel}` : ''
+      }`}
     >
       <div
         className="relative flex items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3 overflow-hidden rounded-[6px] border"
@@ -250,10 +255,18 @@ export const SurahHeaderCartouche = memo(function SurahHeaderCartouche({
               سُورَةُ {cleanTitle}
             </h2>
             <span
-              className="font-ui text-[9px] sm:text-[10px] leading-none mt-1 tracking-wide"
+              className="font-ui text-[9px] sm:text-[10px] leading-none mt-1 tracking-wide truncate max-w-full"
               style={{ color: 'var(--text-muted)' }}
             >
               {revelationLabel}
+              {divisionLabel && (
+                <>
+                  <span className="mx-1 opacity-60" aria-hidden="true">·</span>
+                  <span className="font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                    {divisionLabel}
+                  </span>
+                </>
+              )}
             </span>
           </div>
 
@@ -300,3 +313,155 @@ export const FrameDivider = memo(function FrameDivider() {
     </div>
   );
 });
+
+/** Geometric 8-pointed Rub-el-Hizb rosette star matching the app's brass & emerald palette */
+function RubElHizbStarSvg({
+  className = 'w-3.5 h-3.5',
+  accentColor = 'var(--accent-primary)',
+}: {
+  className?: string;
+  accentColor?: string;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} aria-hidden="true">
+      <rect
+        x="5"
+        y="5"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="var(--accent-brass)"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="5"
+        y="5"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="var(--accent-brass)"
+        strokeWidth="1.5"
+        transform="rotate(45 12 12)"
+      />
+      <circle cx="12" cy="12" r="2.2" fill={accentColor} />
+    </svg>
+  );
+}
+
+/** Ornamental Mihrab arch SVG indicating a place of Sajdah (سجدة التلاوة) */
+function SajdaMihrabSvg({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} aria-hidden="true">
+      <path
+        d="M5 20 V11 C5 6.8 8.2 4 12 3 C15.8 4 19 6.8 19 11 V20 Z"
+        fill="var(--highlight-ayah)"
+        stroke="var(--accent-primary)"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.5 20 V12.5 C8.5 9.8 10 8 12 7.2 C14 8 15.5 9.8 15.5 12.5 V20"
+        fill="none"
+        stroke="var(--accent-brass)"
+        strokeWidth="1.1"
+      />
+      <circle cx="12" cy="13.5" r="1.7" fill="var(--accent-primary)" />
+    </svg>
+  );
+}
+
+/** Inline Mushaf ornament replacing raw `۞` with an 8-pointed star + Arabic label (ثمن / ربع / نصف / الحزب) */
+export const MushafDivisionMark = memo(function MushafDivisionMark({
+  kind,
+  label,
+}: {
+  kind: Exclude<MushafMarkerKind, 'sajda'>;
+  label: string;
+}) {
+  const isMajor = kind === 'hizb' || kind === 'nisf';
+  return (
+    <span
+      className="inline-flex items-center gap-[0.14em] align-middle mx-[0.12em] px-[0.26em] py-[0.04em] rounded-[3px] border select-none pointer-events-none"
+      style={{
+        backgroundColor: isMajor ? 'var(--highlight-ayah)' : 'var(--accent-brass-soft)',
+        borderColor: isMajor ? 'var(--accent-primary)' : 'var(--accent-brass)',
+        verticalAlign: 'middle',
+      }}
+      aria-label={label}
+    >
+      <RubElHizbStarSvg
+        className="w-[0.72em] h-[0.72em]"
+        accentColor={isMajor ? 'var(--accent-primary)' : 'var(--accent-brass)'}
+      />
+      <span
+        className="font-ui font-bold leading-none whitespace-nowrap"
+        style={{
+          fontSize: '0.43em',
+          color: isMajor ? 'var(--accent-primary)' : 'var(--text-ink)',
+        }}
+      >
+        {label}
+      </span>
+    </span>
+  );
+});
+
+/** Inline Mushaf ornament replacing raw `۩` with a Mihrab arch icon + «سجدة» badge */
+export const MushafSajdaMark = memo(function MushafSajdaMark() {
+  return (
+    <span
+      className="inline-flex items-center gap-[0.14em] align-middle mx-[0.14em] px-[0.28em] py-[0.04em] rounded-[3px] border select-none pointer-events-none"
+      style={{
+        backgroundColor: 'var(--highlight-ayah)',
+        borderColor: 'var(--accent-primary)',
+        verticalAlign: 'middle',
+      }}
+      aria-label="سجدة تلاوة"
+    >
+      <SajdaMihrabSvg className="w-[0.72em] h-[0.72em]" />
+      <span
+        className="font-ui font-bold leading-none whitespace-nowrap"
+        style={{
+          fontSize: '0.44em',
+          color: 'var(--accent-primary)',
+        }}
+      >
+        سجدة
+      </span>
+    </span>
+  );
+});
+
+/** Compact Mushaf frame header badge alerting the reader immediately to Hizb/Rub/Thumn/Sajda on the page */
+export const PageFrameMarkerBadge = memo(function PageFrameMarkerBadge({
+  kind,
+  label,
+}: {
+  kind: MushafMarkerKind;
+  label: string;
+}) {
+  const isSajda = kind === 'sajda';
+  const isMajor = isSajda || kind === 'hizb';
+
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[3px] border font-ui font-semibold text-[9.5px] sm:text-[10.5px] leading-tight whitespace-nowrap shrink-0"
+      style={{
+        backgroundColor: isMajor ? 'var(--highlight-ayah)' : 'var(--accent-brass-soft)',
+        borderColor: isMajor ? 'var(--accent-primary)' : 'var(--accent-brass)',
+        color: isMajor ? 'var(--accent-primary)' : 'var(--text-ink)',
+      }}
+    >
+      {isSajda ? (
+        <SajdaMihrabSvg className="w-2.5 h-2.5" />
+      ) : (
+        <RubElHizbStarSvg
+          className="w-2.5 h-2.5"
+          accentColor={isMajor ? 'var(--accent-primary)' : 'var(--accent-brass)'}
+        />
+      )}
+      <span>{label}</span>
+    </span>
+  );
+});
+

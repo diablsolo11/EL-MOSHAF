@@ -4,6 +4,8 @@ import type { QuranAyah } from '../types/quran';
 export interface LargeAyahSegment {
   key: string;
   text: string;
+  globalAyahNumber: number;
+  hizbQuarter: number;
   ayahNumberInSurah: number;
   showMedallion: boolean;
 }
@@ -33,6 +35,7 @@ interface FlatToken {
   revelationType: 'Meccan' | 'Medinan';
   ayahCount: number;
   ayahNumber: number;
+  hizbQuarter: number;
   numberInSurah: number;
   startsSurah: boolean;
   showMedallionAfter: boolean;
@@ -98,6 +101,7 @@ function flattenAyahs(ayahs: QuranAyah[]): FlatToken[] {
         revelationType: rev,
         ayahCount: aCount,
         ayahNumber: ayah.number,
+        hizbQuarter: ayah.hizbQuarter ?? 1,
         numberInSurah: ayah.numberInSurah,
         startsSurah: ayah.numberInSurah === 1 && i === 0,
         showMedallionAfter: i === words.length - 1,
@@ -128,6 +132,8 @@ function buildGroupsFromTokens(tokens: FlatToken[]): LargeSlideGroup[] {
       seg = {
         key: `${t.ayahNumber}-${t.startsSurah ? 's' : 'c'}`,
         text: t.word,
+        globalAyahNumber: t.ayahNumber,
+        hizbQuarter: t.hizbQuarter,
         ayahNumberInSurah: t.numberInSurah,
         showMedallion: t.showMedallionAfter,
       };
@@ -138,6 +144,18 @@ function buildGroupsFromTokens(tokens: FlatToken[]): LargeSlideGroup[] {
     }
   }
   return groups;
+}
+
+function formatMeasurementSegment(text: string): string {
+  return escapeHtml(text)
+    .replace(
+      /\u06DE/g,
+      '<span style="display:inline-block;width:2.6em;height:1.15em;vertical-align:middle;margin:0 0.12em;"></span>',
+    )
+    .replace(
+      /\u06E9/g,
+      '<span style="display:inline-block;width:2.2em;height:1.15em;vertical-align:middle;margin:0 0.14em;"></span>',
+    );
 }
 
 function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
@@ -158,7 +176,7 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
     }
     html += `<p class="font-quran mushaf-text-flow" style="margin:0;">`;
     for (const seg of g.segments) {
-      html += `<span>${escapeHtml(seg.text)}${
+      html += `<span>${formatMeasurementSegment(seg.text)}${
         seg.showMedallion
           ? `<span style="display:inline-block;width:1.44em;height:1.44em;vertical-align:middle;margin:0 0.125em;"></span> `
           : ' '

@@ -4,7 +4,6 @@ import {
   BookmarkPlus,
   BookOpen,
   BookText,
-  Layers,
   SlidersHorizontal,
 } from 'lucide-react';
 import { KHATM_DUA_PAGE, TOTAL_MUSHAF_PAGES, toArabicDigits } from '../data/quranMeta';
@@ -18,7 +17,6 @@ interface BottomHudProps {
   savedBookmark: SavedBookmark | null;
   toastMessage: string | null;
   onOpenSurahs: () => void;
-  onOpenHizb: () => void;
   onOpenTafsir: () => void;
   onSaveBookmark: () => void;
   onGoToBookmark: () => void;
@@ -33,7 +31,6 @@ export function BottomHud({
   savedBookmark,
   toastMessage,
   onOpenSurahs,
-  onOpenHizb,
   onOpenTafsir,
   onSaveBookmark,
   onGoToBookmark,
@@ -128,7 +125,7 @@ export function BottomHud({
           }}
         >
           <div className="max-w-[700px] mx-auto">
-            {/* 6 Clean Icon Controls */}
+            {/* 5 Clean Icon Controls */}
             <div className="flex items-stretch justify-between gap-0 sm:gap-1">
               <button
                 type="button"
@@ -139,17 +136,6 @@ export function BottomHud({
               >
                 <BookOpen className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
                 <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">السور</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenHizb}
-                className="flex-1 flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-sm cursor-pointer transition-colors hover:bg-[var(--bg-surface)] min-h-[52px]"
-                style={{ color: 'var(--text-ink)' }}
-                aria-label="الأحزاب"
-              >
-                <Layers className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap">الأحزاب</span>
               </button>
 
               <button

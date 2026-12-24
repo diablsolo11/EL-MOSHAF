@@ -78,17 +78,17 @@ export function IndexDrawer({
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between px-5 pb-4 border-b"
+          className="flex items-center justify-between px-4 pb-3 border-b"
           style={{
             paddingTop: 'var(--safe-top)',
             borderColor: 'var(--border-hairline)',
           }}
         >
           <div>
-            <h2 className="font-amiri font-bold text-xl" style={{ color: 'var(--text-ink)' }}>
+            <h2 className="font-amiri font-bold text-lg" style={{ color: 'var(--text-ink)' }}>
               {activeTab === 'surahs' ? 'فهرس السور' : 'فهرس الأحزاب'}
             </h2>
-            <p className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
               ورش عن نافع · {toArabicDigits(readPagesCount)} من {toArabicDigits(TOTAL_MUSHAF_PAGES)}
               {' · '}
               {toArabicDigits(progressPct)}٪
@@ -97,7 +97,7 @@ export function IndexDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)] transition-colors"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-sm cursor-pointer hover:bg-[var(--bg-surface)] transition-colors"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="إغلاق"
           >
@@ -124,7 +124,7 @@ export function IndexDrawer({
               onSelectPage(savedBookmark.page);
               onClose();
             }}
-            className="mx-5 mt-4 px-4 py-3 text-right rounded-sm border flex items-center justify-between gap-3 cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
+            className="mx-4 mt-3 px-3.5 py-2.5 text-right rounded-sm border flex items-center justify-between gap-3 cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
             style={{
               backgroundColor: 'var(--accent-brass-soft)',
               borderColor: 'var(--border-frame)',
@@ -134,30 +134,30 @@ export function IndexDrawer({
               <div className="text-[11px]" style={{ color: 'var(--accent-brass)' }}>
                 الانتقال إلى العلامة
               </div>
-              <div className="font-amiri font-bold text-base truncate" style={{ color: 'var(--text-ink)' }}>
+              <div className="font-amiri font-bold text-sm truncate" style={{ color: 'var(--text-ink)' }}>
                 {savedBookmark.page === KHATM_DUA_PAGE
                   ? savedBookmark.surahName
                   : `سورة ${savedBookmark.surahName}`}
               </div>
             </div>
-            <span className="text-xs whitespace-nowrap shrink-0 tabular-nums font-medium" style={{ color: 'var(--accent-brass)' }}>
+            <span className="text-[11px] whitespace-nowrap shrink-0 tabular-nums font-medium" style={{ color: 'var(--accent-brass)' }}>
               {savedBookmark.page === KHATM_DUA_PAGE
                 ? 'دعاء الختم'
-                : `صفحة ${toArabicDigits(savedBookmark.page)}`}
+                : `ص ${toArabicDigits(savedBookmark.page)}`}
             </span>
           </button>
         )}
 
-        {/* Segmented Tabs */}
+        {/* Segmented Tabs (Surahs & Hizb) */}
         <div
-          className="grid grid-cols-2 gap-1 p-1 mx-5 mt-4 rounded-sm"
+          className="grid grid-cols-2 gap-1 p-1 mx-4 mt-3 rounded-sm text-xs"
           style={{ backgroundColor: 'var(--bg-surface)' }}
           role="tablist"
         >
           {(
             [
-              { id: 'surahs', label: 'السور (114)' },
-              { id: 'hizb', label: 'الأحزاب (60)' },
+              { id: 'surahs', label: 'السور' },
+              { id: 'hizb', label: 'الأحزاب' },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -168,7 +168,7 @@ export function IndexDrawer({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onTabChange(t.id)}
-                className="py-2 text-xs font-medium rounded-sm cursor-pointer transition-colors whitespace-nowrap"
+                className="py-1.5 font-medium rounded-sm cursor-pointer transition-colors whitespace-nowrap text-center"
                 style={{
                   backgroundColor: active ? 'var(--bg-page)' : 'transparent',
                   color: active ? 'var(--text-ink)' : 'var(--text-secondary)',
@@ -181,10 +181,10 @@ export function IndexDrawer({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto px-4 py-3">
           {activeTab === 'surahs' ? (
             <div>
-              <div className="flex items-center gap-5 text-xs mb-3 pb-2 border-b" style={{ borderColor: 'var(--border-hairline)' }}>
+              <div className="flex items-center gap-4 text-xs mb-2.5 pb-2 border-b" style={{ borderColor: 'var(--border-hairline)' }}>
                 {(
                   [
                     { id: 'all', label: 'الكل' },
@@ -224,15 +224,15 @@ export function IndexDrawer({
                         onSelectSurah(s.number);
                         onClose();
                       }}
-                      className="w-full py-3 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                      className="w-full py-2.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
                       style={{
                         borderColor: 'var(--border-hairline)',
                         backgroundColor: isCurrent ? 'var(--highlight-ayah)' : undefined,
                       }}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className="w-8 h-8 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
+                          className="w-7 h-7 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
                           style={{
                             borderColor: isCurrent
                               ? 'var(--accent-primary)'
@@ -246,7 +246,7 @@ export function IndexDrawer({
                         </span>
                         <div className="min-w-0">
                           <div
-                            className="font-amiri font-bold text-lg leading-tight truncate"
+                            className="font-amiri font-bold text-base leading-tight truncate"
                             style={{ color: 'var(--text-ink)' }}
                           >
                             {s.name}
@@ -256,7 +256,7 @@ export function IndexDrawer({
                             style={{ color: 'var(--text-muted)' }}
                           >
                             {getRevelationLabel(s.revelationType)}
-                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            <span className="mx-1" aria-hidden="true">·</span>
                             {toArabicDigits(s.ayahCount)} آية
                           </div>
                         </div>
@@ -289,15 +289,15 @@ export function IndexDrawer({
                       onSelectPage(h.startPage);
                       onClose();
                     }}
-                    className="w-full py-3.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                    className="w-full py-3 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
                     style={{
                       borderColor: 'var(--border-hairline)',
                       backgroundColor: isActive ? 'var(--highlight-ayah)' : undefined,
                     }}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-8 h-8 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
+                        className="w-7 h-7 inline-flex items-center justify-center text-xs tabular-nums border rounded-sm shrink-0"
                         style={{
                           borderColor: isActive
                             ? 'var(--accent-primary)'
@@ -318,7 +318,7 @@ export function IndexDrawer({
                           style={{ color: 'var(--text-muted)' }}
                         >
                           سورة {startSurah?.name ?? ''}
-                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="mx-1" aria-hidden="true">·</span>
                           الآية {toArabicDigits(h.startAyah)}
                         </div>
                       </div>
@@ -338,7 +338,7 @@ export function IndexDrawer({
 
         {/* Direct Jump to Dua Khatm Al-Quran */}
         <div
-          className="px-5 pt-3 border-t shrink-0"
+          className="px-4 pt-2.5 border-t shrink-0"
           style={{
             paddingBottom: 'calc(var(--safe-bottom) + 0.5rem)',
             borderColor: 'var(--border-hairline)',
@@ -350,7 +350,7 @@ export function IndexDrawer({
               onSelectPage(KHATM_DUA_PAGE);
               onClose();
             }}
-            className="w-full py-2.5 px-4 rounded-sm border text-center font-amiri font-bold text-base cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
+            className="w-full py-2 px-3 rounded-sm border text-center font-amiri font-bold text-sm cursor-pointer transition-colors hover:border-[var(--accent-brass)]"
             style={{
               backgroundColor:
                 currentPage === KHATM_DUA_PAGE
