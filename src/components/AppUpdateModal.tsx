@@ -18,14 +18,17 @@ interface AppUpdateModalProps {
   onRecheckPermissionAndContinue: () => void;
 }
 
-function formatMegabytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0.0';
-  return (bytes / (1024 * 1024)).toFixed(1);
+function formatReadableSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0.0 MB';
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
  * Mandatory, non-dismissible in-app update dialog.
- * Cannot be closed by tapping outside, Escape, or back navigation—stays active across launches until updated.
+ * Stays visible across launches until updated; download continues in a Foreground Service notification if user leaves the app.
  */
 export function AppUpdateModal({
   update,
@@ -39,6 +42,8 @@ export function AppUpdateModal({
   if (!update) return null;
 
   const pct = Math.max(0, Math.min(100, Math.round(progress.progress)));
+  const isPatch = update.updateMode === 'patch';
+  const expectedBytes = isPatch ? update.patchSizeBytes : update.apkSizeBytes;
 
   return (
     <div
@@ -90,7 +95,13 @@ export function AppUpdateModal({
           </h2>
           <p className="text-xs font-semibold tabular-nums" style={{ color: 'var(--accent-primary)' }}>
             الإصدار v{update.versionName} متوفر الآن
+            {expectedBytes ? ` · ${formatReadableSize(expectedBytes)}` : ''}
           </p>
+          {isPatch && (
+            <p className="text-[11px]" style={{ color: 'var(--accent-brass)' }}>
+              تحديث خفيف للتعديلات الجديدة فقط دون إعادة تحميل كامل التطبيق
+            </p>
+          )}
         </div>
 
         {phase === 'available' && (
@@ -185,7 +196,9 @@ export function AppUpdateModal({
         {phase === 'downloading' && (
           <div className="space-y-3 py-1">
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              جاري تحميل التحديث الجديد... يرجى إبقاء التطبيق مفتوحاً
+              {isPatch
+                ? 'جاري تنزيل التحديث الخفيف وتجهيزه...'
+                : 'جاري تنزيل التحديث... يمكنك الخروج من التطبيق وسيستمر التحميل في شريط الإشعارات.'}
             </p>
             <div
               className="w-full h-2.5 rounded-full overflow-hidden border"
@@ -209,7 +222,7 @@ export function AppUpdateModal({
               <span>{pct}%</span>
               {progress.totalBytes > 0 ? (
                 <span>
-                  {formatMegabytes(progress.downloadedBytes)} / {formatMegabytes(progress.totalBytes)} MB
+                  {formatReadableSize(progress.downloadedBytes)} / {formatReadableSize(progress.totalBytes)}
                 </span>
               ) : (
                 <span>جاري الاتصال...</span>

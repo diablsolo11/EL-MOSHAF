@@ -171,7 +171,11 @@ export function loadMorningQuran(): MorningQuranConfig {
     : safeRead<Partial<MorningQuranConfig>>(KEYS.morningQuranLegacy, {});
 
   const reciterId =
-    saved.reciterId === 'ar.mahermuaiqly' ? 'ar.mahermuaiqly' : 'ar.yasserdosari';
+    saved.reciterId === 'ar.mahermuaiqly'
+      ? 'ar.mahermuaiqly'
+      : saved.reciterId === 'ar.sudais'
+        ? 'ar.sudais'
+        : 'ar.yasserdosari';
   const resumeSurah =
     typeof saved.resumeSurah === 'number' && Number.isFinite(saved.resumeSurah)
       ? Math.max(1, Math.min(114, Math.floor(saved.resumeSurah)))

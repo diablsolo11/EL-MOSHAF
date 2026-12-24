@@ -246,31 +246,59 @@ jobs:
 
           REPO_NAME="${REPO_SLUG#*/}"
           APK_NAME="${REPO_NAME}-v${VERSION_NAME}.apk"
+          PATCH_NAME="${REPO_NAME}-patch-v${VERSION_NAME}.zip"
           DOWNLOAD_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${APK_NAME}"
+          PATCH_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${PATCH_NAME}"
 
-          DOWNLOAD_URL="$DOWNLOAD_URL" node -e "
+          RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
+          RELEASE_PATCH="$RUNNER_TEMP/${PATCH_NAME}"
+          VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
+          cp "$RAW_APK" "$RELEASE_APK"
+
+          # Build lightweight differential web patch (~200 KB) excluding unchanged bundled Quran/Tafsir JSON & fonts
+          RELEASE_PATCH="$RELEASE_PATCH" python3 - << 'PY'
+import os, zipfile
+dist_dir = "dist"
+out_zip = os.environ["RELEASE_PATCH"]
+skip_prefixes = ("data/", "fonts/", "assets/aistudio/")
+with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for root, _, files in os.walk(dist_dir):
+        for name in files:
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, dist_dir).replace(os.sep, "/")
+            if any(rel.startswith(p) for p in skip_prefixes):
+                continue
+            zf.write(full, rel)
+PY
+
+          APK_SIZE_BYTES="$(wc -c < "$RELEASE_APK" | tr -d ' ')"
+          PATCH_SIZE_BYTES="$(wc -c < "$RELEASE_PATCH" | tr -d ' ')"
+
+          DOWNLOAD_URL="$DOWNLOAD_URL" PATCH_URL="$PATCH_URL" APK_SIZE_BYTES="$APK_SIZE_BYTES" PATCH_SIZE_BYTES="$PATCH_SIZE_BYTES" node -e "
             const fs = require('fs');
             const v = require('./app-version.json');
             fs.writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));
+            const versionCode = Number(v.versionCode);
+            const minNative = Number(v.minNativeVersionCode) || versionCode;
             const versionJson = JSON.stringify({
-              latest_version_code: Number(v.versionCode),
+              latest_version_code: versionCode,
               latest_version_name: String(v.versionName),
+              min_native_version_code: minNative,
               download_url: process.env.DOWNLOAD_URL,
+              patch_url: process.env.PATCH_URL,
+              apk_size_bytes: Number(process.env.APK_SIZE_BYTES) || undefined,
+              patch_size_bytes: Number(process.env.PATCH_SIZE_BYTES) || undefined,
               changelog: Array.isArray(v.notes) ? v.notes : []
             }, null, 2) + '\n';
             fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
             fs.writeFileSync('version.json', versionJson);
           "
 
-          RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
-          VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
-          cp "$RAW_APK" "$RELEASE_APK"
-
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" "$VERSION_JSON_ASSET" --clobber
+            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$VERSION_JSON_ASSET" --clobber
             gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$TAG" "$RELEASE_APK" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
 
           # Auto-commit and push updated version.json back to main (only on branch pushes)

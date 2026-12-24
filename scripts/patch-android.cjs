@@ -48,6 +48,7 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+    'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.SCHEDULE_EXACT_ALARM',
     'android.permission.USE_EXACT_ALARM',
@@ -64,6 +65,18 @@ if (fs.existsSync(manifestPath)) {
     .map((perm) => `    <uses-permission android:name="${perm}" />`);
   if (missing.length) {
     xml = xml.replace('</manifest>', `${missing.join('\n')}\n</manifest>`);
+  }
+
+  if (!xml.includes('application/vnd.android.package-archive')) {
+    const queriesBlock = [
+      '    <queries>',
+      '        <intent>',
+      '            <action android:name="android.intent.action.VIEW" />',
+      '            <data android:mimeType="application/vnd.android.package-archive" />',
+      '        </intent>',
+      '    </queries>',
+    ].join('\n');
+    xml = xml.replace('<application', `${queriesBlock}\n    <application`);
   }
 
   if (!xml.includes('android:resizeableActivity')) {
@@ -93,6 +106,16 @@ if (fs.existsSync(manifestPath)) {
       '        </receiver>',
     ].join('\n');
     xml = xml.replace('</application>', `${components}\n    </application>`);
+  }
+
+  if (!xml.includes('UpdateDownloadService')) {
+    const updateSvcBlock = [
+      '        <service',
+      '            android:name=".UpdateDownloadService"',
+      '            android:exported="false"',
+      '            android:foregroundServiceType="dataSync" />',
+    ].join('\n');
+    xml = xml.replace('</application>', `${updateSvcBlock}\n    </application>`);
   }
 
   if (!xml.includes('UpdateInstallReceiver')) {
@@ -834,14 +857,14 @@ public class MorningQuranService extends Service {
             String backupBase = "ar.mahermuaiqly".equals(reciter)
                 ? "https://download.quranicaudio.com/quran/maher_256/"
                 : ("ar.sudais".equals(reciter)
-                    ? "https://download.quranicaudio.com/quran/abdul_rahman_sudais/Rewayat-Hafs-A-n-Assem/"
+                    ? "https://download.quranicaudio.com/quran/abdurrahmaan_as-sudays/"
                     : "https://download.quranicaudio.com/quran/yasser_ad-dussary/");
             return backupBase + padded + ".mp3";
         }
         String primaryBase = "ar.mahermuaiqly".equals(reciter)
             ? "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/"
             : ("ar.sudais".equals(reciter)
-                ? "https://cdn.mp3quran.net/audio/sds/r1/"
+                ? "https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/"
                 : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/");
         return primaryBase + padded + ".mp3";
     }
@@ -1255,7 +1278,7 @@ public class MorningQuranPlugin extends Plugin {
     'utf8',
   );
 
-  // 7d. Generate UpdateInstallReceiver.java (Handles PackageInstaller commit callbacks & safe fallback)
+  // 7d. Generate UpdateInstallReceiver.java (Handles PackageInstaller callbacks & notification install tap)
   fs.writeFileSync(
     path.join(pkgDir, 'UpdateInstallReceiver.java'),
     `package ${pkgName};
@@ -1268,6 +1291,8 @@ import android.os.Build;
 import java.io.File;
 
 public class UpdateInstallReceiver extends BroadcastReceiver {
+    public static final String ACTION_OPEN_INSTALLER = "${pkgName}.ACTION_OPEN_APK_INSTALLER";
+
     @SuppressWarnings("deprecation")
     private static Intent extractConfirmIntent(Intent intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1279,6 +1304,15 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
+        File outFile = new File(new File(context.getCacheDir(), "updates"), "app-update.apk");
+
+        if (ACTION_OPEN_INSTALLER.equals(intent.getAction())) {
+            if (outFile.exists()) {
+                AppUpdaterPlugin.installApkFile(context.getApplicationContext(), outFile);
+            }
+            return;
+        }
+
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirmIntent = extractConfirmIntent(intent);
@@ -1292,7 +1326,6 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
             return;
         }
 
-        File outFile = new File(new File(context.getCacheDir(), "updates"), "app-update.apk");
         if (status == PackageInstaller.STATUS_SUCCESS) {
             if (outFile.exists()) outFile.delete();
             return;
@@ -1311,7 +1344,562 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
     'utf8',
   );
 
-  // 7e. Generate AppUpdaterPlugin.java (Checks raw main/version.json + Release fallback -> PackageInstaller Session + FileProvider fallback)
+  // 7d-2. Generate UpdateDownloadService.java (Background Foreground Service with persistent notification progress bar & differential OTA web-patch support)
+  fs.writeFileSync(
+    path.join(pkgDir, 'UpdateDownloadService.java'),
+    `package ${pkgName};
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.content.res.AssetManager;
+import android.os.Build;
+import android.os.IBinder;
+import androidx.core.app.NotificationCompat;
+import com.getcapacitor.plugin.WebView;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class UpdateDownloadService extends Service {
+    public static final String ACTION_START = "${pkgName}.ACTION_START_UPDATE_DOWNLOAD";
+    public static final String EXTRA_URL = "url";
+    public static final String EXTRA_MODE = "mode";
+    public static final String EXTRA_VERSION_CODE = "versionCode";
+    public static final String EXTRA_VERSION_NAME = "versionName";
+    public static final String OTA_PREFS = "elmoshaf_ota_prefs";
+
+    private static final String CHANNEL_ID = "elmoshaf_app_update";
+    private static final int NOTIF_ID = 4208;
+    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    public interface Listener {
+        void onProgress(int progress, long downloadedBytes, long totalBytes);
+        void onStateChanged(String status, String mode, long versionCode, String versionName, String otaPath, String errorMessage);
+    }
+
+    private static volatile Listener activeListener = null;
+    private static volatile String currentStatus = "idle"; // idle | downloading | installing | patch_ready | error
+    private static volatile String currentMode = "apk";
+    private static volatile long currentVersionCode = 0L;
+    private static volatile String currentVersionName = "";
+    private static volatile int currentProgress = 0;
+    private static volatile long currentDownloadedBytes = 0L;
+    private static volatile long currentTotalBytes = 0L;
+    private static volatile String currentOtaPath = "";
+    private static volatile String currentError = "";
+    private static volatile boolean downloadRunning = false;
+
+    public static void setListener(Listener listener) {
+        activeListener = listener;
+    }
+
+    public static String getCurrentStatus() { return currentStatus; }
+    public static String getCurrentMode() { return currentMode; }
+    public static long getCurrentVersionCode() { return currentVersionCode; }
+    public static String getCurrentVersionName() { return currentVersionName; }
+    public static int getCurrentProgress() { return currentProgress; }
+    public static long getCurrentDownloadedBytes() { return currentDownloadedBytes; }
+    public static long getCurrentTotalBytes() { return currentTotalBytes; }
+    public static String getCurrentOtaPath() { return currentOtaPath; }
+    public static String getCurrentError() { return currentError; }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        ensureChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        String url = intent.getStringExtra(EXTRA_URL);
+        String mode = intent.getStringExtra(EXTRA_MODE);
+        if (mode == null || mode.isEmpty()) mode = "apk";
+        long vCode = intent.getLongExtra(EXTRA_VERSION_CODE, 0L);
+        String vName = intent.getStringExtra(EXTRA_VERSION_NAME);
+        if (vName == null) vName = "";
+
+        currentMode = mode;
+        currentVersionCode = vCode;
+        currentVersionName = vName;
+        currentStatus = "downloading";
+        currentProgress = 0;
+        currentDownloadedBytes = 0L;
+        currentTotalBytes = 0L;
+        currentError = "";
+        currentOtaPath = "";
+
+        startForegroundCompat(buildProgressNotification(0, 0L, 0L));
+
+        if (url == null || !url.startsWith("https://")) {
+            failDownload("رابط التحديث غير صالح");
+            return START_NOT_STICKY;
+        }
+
+        if (downloadRunning) {
+            notifyState();
+            return START_NOT_STICKY;
+        }
+
+        downloadRunning = true;
+        final String finalUrl = url;
+        final String finalMode = mode;
+        final long finalVCode = vCode;
+        final String finalVName = vName;
+
+        notifyState();
+
+        DOWNLOAD_EXECUTOR.execute(() -> {
+            try {
+                if ("patch".equals(finalMode)) {
+                    runPatchDownloadAndApply(finalUrl, finalVCode, finalVName);
+                } else {
+                    runApkDownloadAndInstall(finalUrl);
+                }
+            } catch (Exception e) {
+                failDownload("تعذر تحميل التحديث: " + (e.getMessage() != null ? e.getMessage() : "خطأ غير معروف"));
+            } finally {
+                downloadRunning = false;
+            }
+        });
+
+        return START_NOT_STICKY;
+    }
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(
+                CHANNEL_ID,
+                "تحديثات التطبيق",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            ch.setDescription("عرض حالة وتقدم تنزيل تحديثات المصحف الشريف");
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+    }
+
+    private void startForegroundCompat(Notification notif) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(NOTIF_ID, notif);
+        }
+    }
+
+    private PendingIntent createOpenAppPendingIntent() {
+        Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (openIntent == null) openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(
+            this,
+            201,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+
+    private int resolveNotifIcon() {
+        int iconRes = getResources().getIdentifier("ic_stat_elmoshaf", "drawable", getPackageName());
+        if (iconRes == 0) iconRes = getApplicationInfo().icon;
+        return iconRes;
+    }
+
+    private static String formatMb(long bytes) {
+        if (bytes <= 0) return "0.0";
+        return String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024.0));
+    }
+
+    private static String formatSizeLabel(long downloaded, long total) {
+        if (total > 0 && total < 1024 * 1024) {
+            long dlKb = Math.max(1L, downloaded / 1024L);
+            long totKb = Math.max(1L, total / 1024L);
+            return dlKb + " / " + totKb + " KB";
+        }
+        return formatMb(downloaded) + " / " + formatMb(total) + " MB";
+    }
+
+    private Notification buildProgressNotification(int pct, long downloaded, long total) {
+        String verLabel = currentVersionName.isEmpty() ? "" : (" v" + currentVersionName);
+        String title = "patch".equals(currentMode)
+            ? "جاري تنزيل التحديث الخفيف" + verLabel
+            : "جاري تنزيل تحديث المصحف" + verLabel;
+        String body = total > 0
+            ? (pct + "% · " + formatSizeLabel(downloaded, total))
+            : "جاري الاتصال بخادم التحديثات...";
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(resolveNotifIcon())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, Math.max(0, Math.min(100, pct)), total <= 0)
+            .setContentIntent(createOpenAppPendingIntent())
+            .build();
+    }
+
+    private void updateProgress(long downloaded, long total) {
+        int pct = total > 0 ? (int) Math.min(100L, Math.round((downloaded * 100.0) / total)) : 0;
+        currentProgress = pct;
+        currentDownloadedBytes = downloaded;
+        currentTotalBytes = total;
+
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTIF_ID, buildProgressNotification(pct, downloaded, total));
+            }
+        } catch (Exception ignored) {
+        }
+
+        Listener l = activeListener;
+        if (l != null) {
+            l.onProgress(pct, downloaded, total);
+        }
+    }
+
+    private void notifyState() {
+        Listener l = activeListener;
+        if (l != null) {
+            l.onStateChanged(currentStatus, currentMode, currentVersionCode, currentVersionName, currentOtaPath, currentError);
+        }
+    }
+
+    private void stopForegroundDetach(boolean removeNotif) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(removeNotif ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
+        } else {
+            stopForeground(removeNotif);
+        }
+    }
+
+    private void showFinalNotification(String title, String body, PendingIntent pi) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                Notification done = new NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(resolveNotifIcon())
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+                nm.notify(NOTIF_ID, done);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void failDownload(String message) {
+        currentStatus = "error";
+        currentError = message;
+        stopForegroundDetach(false);
+        showFinalNotification(
+            "تعذر إكمال التحديث",
+            "اضغط لفتح التطبيق وإعادة المحاولة",
+            createOpenAppPendingIntent()
+        );
+        notifyState();
+        stopSelf();
+    }
+
+    private void downloadUrlToFile(String rawUrl, File tempFile) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = rawUrl;
+            for (int hop = 0; hop < 8; hop++) {
+                URL url = new URL(currentUrl);
+                String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.US) : "";
+                if (!host.endsWith("github.com") && !host.endsWith("githubusercontent.com")) {
+                    throw new SecurityException("Untrusted update download host: " + host);
+                }
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
+                conn.connect();
+
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.isEmpty()) {
+                        throw new RuntimeException("Redirect missing Location header");
+                    }
+                    currentUrl = new URL(url, location).toString();
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    throw new RuntimeException("HTTP error " + code);
+                }
+                break;
+            }
+
+            if (conn == null) {
+                throw new RuntimeException("Too many redirects while downloading update");
+            }
+
+            long totalBytes = conn.getContentLengthLong();
+            long downloaded = 0L;
+            long lastNotifyAt = 0L;
+
+            try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                 FileOutputStream fos = new FileOutputStream(tempFile)) {
+                byte[] buf = new byte[16384];
+                int read;
+                while ((read = in.read(buf)) != -1) {
+                    fos.write(buf, 0, read);
+                    downloaded += read;
+                    long now = System.currentTimeMillis();
+                    if (now - lastNotifyAt >= 250L) {
+                        lastNotifyAt = now;
+                        updateProgress(downloaded, totalBytes);
+                    }
+                }
+                fos.getFD().sync();
+            }
+            updateProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void runApkDownloadAndInstall(String rawUrl) throws Exception {
+        Context ctx = getApplicationContext();
+        File updatesDir = new File(ctx.getCacheDir(), "updates");
+        if (!updatesDir.exists()) updatesDir.mkdirs();
+        File tempFile = new File(updatesDir, "app-update.apk.tmp");
+        File outFile = new File(updatesDir, "app-update.apk");
+        if (tempFile.exists()) tempFile.delete();
+        if (outFile.exists()) outFile.delete();
+
+        downloadUrlToFile(rawUrl, tempFile);
+        if (!tempFile.renameTo(outFile)) {
+            throw new RuntimeException("Failed to prepare downloaded APK");
+        }
+
+        currentStatus = "installing";
+        stopForegroundDetach(false);
+
+        Intent installAction = new Intent(ctx, UpdateInstallReceiver.class);
+        installAction.setAction(UpdateInstallReceiver.ACTION_OPEN_INSTALLER);
+        PendingIntent installPi = PendingIntent.getBroadcast(
+            ctx,
+            202,
+            installAction,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        String verLabel = currentVersionName.isEmpty() ? "" : (" v" + currentVersionName);
+        showFinalNotification(
+            "اكتمل تحميل التحديث" + verLabel,
+            "اضغط هنا لإتمام تثبيت المصحف الشريف",
+            installPi
+        );
+        notifyState();
+        AppUpdaterPlugin.installApkFile(ctx, outFile);
+        stopSelf();
+    }
+
+    private void runPatchDownloadAndApply(String rawUrl, long targetVersionCode, String targetVersionName) throws Exception {
+        Context ctx = getApplicationContext();
+        File updatesDir = new File(ctx.getCacheDir(), "updates");
+        if (!updatesDir.exists()) updatesDir.mkdirs();
+        File zipTemp = new File(updatesDir, "web-patch.zip.tmp");
+        if (zipTemp.exists()) zipTemp.delete();
+
+        downloadUrlToFile(rawUrl, zipTemp);
+
+        File stagingDir = new File(ctx.getFilesDir(), "ota_staging_" + targetVersionCode);
+        deleteRecursive(stagingDir);
+        if (!stagingDir.mkdirs()) {
+            throw new IOException("Cannot prepare OTA directory");
+        }
+
+        // Preserve unchanged large static directories (Quran JSON, Tafsir JSON, Fonts) locally without re-downloading
+        copyBundledStaticTree(ctx, stagingDir);
+
+        // Overlay new patch files cleanly
+        unzipSafely(zipTemp, stagingDir);
+        if (zipTemp.exists()) zipTemp.delete();
+
+        File indexFile = new File(stagingDir, "index.html");
+        File quranFile = new File(stagingDir, "data/quran-pages.json");
+        if (!indexFile.exists() || !quranFile.exists()) {
+            deleteRecursive(stagingDir);
+            throw new IOException("Incomplete patch bundle");
+        }
+
+        File finalDir = new File(ctx.getFilesDir(), "ota_v" + targetVersionCode);
+        deleteRecursive(finalDir);
+        if (!stagingDir.renameTo(finalDir)) {
+            throw new IOException("Failed to activate OTA bundle");
+        }
+
+        // Persist active Capacitor serverBasePath + OTA metadata
+        SharedPreferences capPrefs = ctx.getSharedPreferences(WebView.WEBVIEW_PREFS_NAME, Context.MODE_PRIVATE);
+        capPrefs.edit().putString(WebView.CAP_SERVER_PATH, finalDir.getAbsolutePath()).apply();
+
+        SharedPreferences otaPrefs = ctx.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        otaPrefs.edit()
+            .putLong("ota_version_code", targetVersionCode)
+            .putString("ota_version_name", targetVersionName)
+            .putInt("ota_native_code", BuildConfig.VERSION_CODE)
+            .putString("ota_path", finalDir.getAbsolutePath())
+            .apply();
+
+        // Clean older ota_v* folders cleanly
+        File[] children = ctx.getFilesDir().listFiles();
+        if (children != null) {
+            for (File f : children) {
+                if (f.isDirectory() && f.getName().startsWith("ota_v") && !f.getName().equals(finalDir.getName())) {
+                    deleteRecursive(f);
+                }
+            }
+        }
+
+        currentOtaPath = finalDir.getAbsolutePath();
+        currentStatus = "patch_ready";
+        stopForegroundDetach(false);
+
+        String verLabel = targetVersionName.isEmpty() ? "" : (" v" + targetVersionName);
+        showFinalNotification(
+            "تم تحديث المصحف الشريف" + verLabel,
+            "تم تثبيت التحديث الخفيف بنجاح · اضغط لفتح المصحف",
+            createOpenAppPendingIntent()
+        );
+        notifyState();
+        stopSelf();
+    }
+
+    private static void copyBundledStaticTree(Context ctx, File targetDir) throws IOException {
+        AssetManager am = ctx.getAssets();
+        copyAssetSubtree(am, "public/data", new File(targetDir, "data"));
+        copyAssetSubtree(am, "public/fonts", new File(targetDir, "fonts"));
+        // Copy top-level fallback files if needed (e.g. icons) while skipping assets/ JS chunks & index.html
+        String[] topEntries = am.list("public");
+        if (topEntries != null) {
+            for (String name : topEntries) {
+                if ("data".equals(name) || "fonts".equals(name) || "assets".equals(name) || "index.html".equals(name)) {
+                    continue;
+                }
+                String[] sub = am.list("public/" + name);
+                if (sub == null || sub.length == 0) {
+                    copySingleAsset(am, "public/" + name, new File(targetDir, name));
+                }
+            }
+        }
+    }
+
+    private static void copyAssetSubtree(AssetManager am, String assetPath, File outDir) throws IOException {
+        String[] entries = am.list(assetPath);
+        if (entries == null || entries.length == 0) return;
+        if (!outDir.exists()) outDir.mkdirs();
+        for (String name : entries) {
+            String childAsset = assetPath + "/" + name;
+            File childOut = new File(outDir, name);
+            String[] nested = am.list(childAsset);
+            if (nested != null && nested.length > 0) {
+                copyAssetSubtree(am, childAsset, childOut);
+            } else {
+                copySingleAsset(am, childAsset, childOut);
+            }
+        }
+    }
+
+    private static void copySingleAsset(AssetManager am, String assetPath, File outFile) throws IOException {
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try (InputStream in = am.open(assetPath);
+             FileOutputStream fos = new FileOutputStream(outFile)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
+        }
+    }
+
+    private static void unzipSafely(File zipFile, File destDir) throws IOException {
+        String destCanonical = destDir.getCanonicalPath() + File.separator;
+        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
+            ZipEntry entry;
+            byte[] buf = new byte[16384];
+            while ((entry = zis.getNextEntry()) != null) {
+                File target = new File(destDir, entry.getName());
+                String canonical = target.getCanonicalPath();
+                if (!canonical.startsWith(destCanonical) && !canonical.equals(destDir.getCanonicalPath())) {
+                    throw new SecurityException("Blocked unsafe zip path: " + entry.getName());
+                }
+                if (entry.isDirectory()) {
+                    target.mkdirs();
+                } else {
+                    File parent = target.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(target)) {
+                        int n;
+                        while ((n = zis.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
+                    }
+                }
+                zis.closeEntry();
+            }
+        }
+    }
+
+    public static void deleteRecursive(File fileOrDir) {
+        if (fileOrDir == null || !fileOrDir.exists()) return;
+        if (fileOrDir.isDirectory()) {
+            File[] children = fileOrDir.listFiles();
+            if (children != null) {
+                for (File c : children) {
+                    deleteRecursive(c);
+                }
+            }
+        }
+        fileOrDir.delete();
+    }
+}
+`,
+    'utf8',
+  );
+
+  // 7e. Generate AppUpdaterPlugin.java (Checks version.json + Release fallback + Background UpdateDownloadService + Differential OTA patch)
   fs.writeFileSync(
     path.join(pkgDir, 'AppUpdaterPlugin.java'),
     `package ${pkgName};
@@ -1319,6 +1907,7 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -1331,17 +1920,14 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -1349,19 +1935,109 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
-    private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService CHECK_EXECUTOR = Executors.newCachedThreadPool();
+
+    private static class EffectiveVersion {
+        long versionCode;
+        String versionName;
+    }
+
+    private EffectiveVersion resolveEffectiveVersion(Context ctx) {
+        EffectiveVersion ev = new EffectiveVersion();
+        ev.versionCode = BuildConfig.VERSION_CODE;
+        ev.versionName = BuildConfig.VERSION_NAME;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(UpdateDownloadService.OTA_PREFS, Context.MODE_PRIVATE);
+            int otaNative = sp.getInt("ota_native_code", -1);
+            long otaCode = sp.getLong("ota_version_code", 0L);
+            String otaName = sp.getString("ota_version_name", "");
+            String otaPath = sp.getString("ota_path", "");
+            if (otaNative == BuildConfig.VERSION_CODE
+                && otaCode > BuildConfig.VERSION_CODE
+                && otaName != null && !otaName.isEmpty()
+                && otaPath != null && !otaPath.isEmpty()) {
+                File idx = new File(otaPath, "index.html");
+                File dataFile = new File(otaPath, "data/quran-pages.json");
+                if (idx.exists() && dataFile.exists()) {
+                    ev.versionCode = otaCode;
+                    ev.versionName = otaName;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return ev;
+    }
+
+    private void attachServiceListener() {
+        UpdateDownloadService.setListener(new UpdateDownloadService.Listener() {
+            @Override
+            public void onProgress(int progress, long downloadedBytes, long totalBytes) {
+                JSObject data = new JSObject();
+                data.put("progress", progress);
+                data.put("downloadedBytes", downloadedBytes);
+                data.put("totalBytes", totalBytes);
+                notifyListeners("downloadProgress", data);
+            }
+
+            @Override
+            public void onStateChanged(String status, String mode, long versionCode, String versionName, String otaPath, String errorMessage) {
+                JSObject data = new JSObject();
+                data.put("status", status);
+                data.put("mode", mode);
+                data.put("versionCode", versionCode);
+                data.put("versionName", versionName);
+                data.put("error", errorMessage);
+                notifyListeners("downloadState", data);
+
+                if ("patch_ready".equals(status) && otaPath != null && !otaPath.isEmpty()) {
+                    if (getActivity() != null && getBridge() != null) {
+                        getActivity().runOnUiThread(() -> {
+                            try {
+                                getBridge().setServerBasePath(otaPath);
+                            } catch (Exception ignored) {
+                            }
+                        });
+                    }
+                }
+            }
+        });
+    }
+
+    @Override
+    public void load() {
+        super.load();
+        attachServiceListener();
+    }
 
     @PluginMethod
     public void getAppInfo(PluginCall call) {
+        EffectiveVersion ev = resolveEffectiveVersion(getContext().getApplicationContext());
         JSObject ret = new JSObject();
-        ret.put("versionCode", BuildConfig.VERSION_CODE);
-        ret.put("versionName", BuildConfig.VERSION_NAME);
+        ret.put("versionCode", ev.versionCode);
+        ret.put("versionName", ev.versionName);
+        ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
+        ret.put("nativeVersionName", BuildConfig.VERSION_NAME);
+        ret.put("supportsPatch", true);
         ret.put("updateVersionUrl", BuildConfig.UPDATE_VERSION_URL);
         ret.put("githubRepo", BuildConfig.GITHUB_REPO);
         call.resolve(ret);
     }
 
-    private JSObject fetchVersionJson(String baseUrl) {
+    @PluginMethod
+    public void getDownloadStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("status", UpdateDownloadService.getCurrentStatus());
+        ret.put("mode", UpdateDownloadService.getCurrentMode());
+        ret.put("versionCode", UpdateDownloadService.getCurrentVersionCode());
+        ret.put("versionName", UpdateDownloadService.getCurrentVersionName());
+        ret.put("progress", UpdateDownloadService.getCurrentProgress());
+        ret.put("downloadedBytes", UpdateDownloadService.getCurrentDownloadedBytes());
+        ret.put("totalBytes", UpdateDownloadService.getCurrentTotalBytes());
+        ret.put("error", UpdateDownloadService.getCurrentError());
+        call.resolve(ret);
+    }
+
+    private JSObject fetchVersionJson(String baseUrl, long effectiveCode) {
         HttpURLConnection conn = null;
         try {
             String currentUrl = baseUrl + (baseUrl.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
@@ -1408,6 +2084,10 @@ public class AppUpdaterPlugin extends Plugin {
                     long latestCode = json.optLong("latest_version_code", 0L);
                     String latestName = json.optString("latest_version_name", "").trim();
                     String apkUrl = json.optString("download_url", "").trim();
+                    String patchUrl = json.optString("patch_url", "").trim();
+                    long minNativeCode = json.optLong("min_native_version_code", latestCode);
+                    long patchSizeBytes = json.optLong("patch_size_bytes", 0L);
+                    long apkSizeBytes = json.optLong("apk_size_bytes", 0L);
 
                     JSArray changelog = new JSArray();
                     JSONArray notesArr = json.optJSONArray("changelog");
@@ -1427,12 +2107,19 @@ public class AppUpdaterPlugin extends Plugin {
                     }
 
                     if (latestCode > 0 && !latestName.isEmpty() && apkUrl.startsWith("https://")) {
+                        boolean usePatch = patchUrl.startsWith("https://") && BuildConfig.VERSION_CODE >= minNativeCode;
                         JSObject ret = new JSObject();
-                        ret.put("found", latestCode > BuildConfig.VERSION_CODE);
-                        ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
+                        ret.put("found", latestCode > effectiveCode);
+                        ret.put("currentVersionCode", effectiveCode);
+                        ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
+                        ret.put("minNativeVersionCode", minNativeCode);
+                        ret.put("updateMode", usePatch ? "patch" : "apk");
                         ret.put("versionCode", latestCode);
                         ret.put("versionName", latestName);
                         ret.put("apkUrl", apkUrl);
+                        if (patchUrl.startsWith("https://")) ret.put("patchUrl", patchUrl);
+                        if (patchSizeBytes > 0) ret.put("patchSizeBytes", patchSizeBytes);
+                        if (apkSizeBytes > 0) ret.put("apkSizeBytes", apkSizeBytes);
                         ret.put("changelog", changelog);
                         ret.put("tagName", "v" + latestName + "+" + latestCode);
                         return ret;
@@ -1450,24 +2137,26 @@ public class AppUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void checkLatestRelease(PluginCall call) {
-        DOWNLOAD_EXECUTOR.execute(() -> {
+        Context ctx = getContext().getApplicationContext();
+        long effectiveCode = resolveEffectiveVersion(ctx).versionCode;
+        CHECK_EXECUTOR.execute(() -> {
             HttpURLConnection conn = null;
             try {
                 // 1. Primary: raw.githubusercontent.com/<owner>/<repo>/main/version.json
-                JSObject fromRaw = fetchVersionJson(BuildConfig.UPDATE_VERSION_URL);
+                JSObject fromRaw = fetchVersionJson(BuildConfig.UPDATE_VERSION_URL, effectiveCode);
                 if (fromRaw != null && fromRaw.optBoolean("found", false)) {
                     call.resolve(fromRaw);
                     return;
                 }
 
                 // 2. Fallback: GitHub Release asset version.json (bypasses raw CDN lag)
-                JSObject fromReleaseAsset = fetchVersionJson(BuildConfig.RELEASE_VERSION_URL);
+                JSObject fromReleaseAsset = fetchVersionJson(BuildConfig.RELEASE_VERSION_URL, effectiveCode);
                 if (fromReleaseAsset != null && fromReleaseAsset.optBoolean("found", false)) {
                     call.resolve(fromReleaseAsset);
                     return;
                 }
 
-                // 3. Fallback: resolve /releases/latest redirect tag dynamically (no API rate limit)
+                // 3. Fallback: resolve /releases/latest redirect tag dynamically
                 URL latestUrl = new URL(BuildConfig.LATEST_RELEASE_PAGE_URL);
                 conn = (HttpURLConnection) latestUrl.openConnection();
                 conn.setInstanceFollowRedirects(false);
@@ -1509,10 +2198,11 @@ public class AppUpdaterPlugin extends Plugin {
                     : repoSlug;
                 String apkUrl = "https://github.com/" + repoSlug + "/releases/download/" + encodedTag + "/" + repoName + "-v" + vName + ".apk";
 
-                boolean tagFound = vCode > BuildConfig.VERSION_CODE;
-                if (tagFound) {
+                if (vCode > effectiveCode) {
                     ret.put("found", true);
-                    ret.put("currentVersionCode", BuildConfig.VERSION_CODE);
+                    ret.put("currentVersionCode", effectiveCode);
+                    ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
+                    ret.put("updateMode", "apk");
                     ret.put("versionName", vName);
                     ret.put("versionCode", vCode);
                     ret.put("tagName", decodedTag);
@@ -1559,113 +2249,49 @@ public class AppUpdaterPlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String rawUrl = call.getString("url", "");
+        String mode = call.getString("mode", "apk");
+        long versionCode = call.getInt("versionCode", 0);
+        String versionName = call.getString("versionName", "");
+
         if (rawUrl == null || !rawUrl.startsWith("https://")) {
-            call.reject("Invalid APK download URL");
+            call.reject("Invalid update download URL");
             return;
         }
 
         Context ctx = getContext().getApplicationContext();
-        DOWNLOAD_EXECUTOR.execute(() -> {
-            HttpURLConnection conn = null;
-            try {
-                File updatesDir = new File(ctx.getCacheDir(), "updates");
-                if (!updatesDir.exists()) {
-                    updatesDir.mkdirs();
-                }
-                File tempFile = new File(updatesDir, "app-update.apk.tmp");
-                File outFile = new File(updatesDir, "app-update.apk");
-                if (tempFile.exists()) tempFile.delete();
-                if (outFile.exists()) outFile.delete();
 
-                String currentUrl = rawUrl;
-                for (int hop = 0; hop < 8; hop++) {
-                    URL url = new URL(currentUrl);
-                    String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.US) : "";
-                    if (!host.endsWith("github.com") && !host.endsWith("githubusercontent.com")) {
-                        throw new SecurityException("Untrusted update download host: " + host);
-                    }
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
-                    conn.connect();
+        if (!"patch".equals(mode)
+            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            ret.put("permissionRequired", true);
+            call.resolve(ret);
+            return;
+        }
 
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                        || code == HttpURLConnection.HTTP_MOVED_PERM
-                        || code == HttpURLConnection.HTTP_SEE_OTHER
-                        || code == 307
-                        || code == 308) {
-                        String location = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        conn = null;
-                        if (location == null || location.isEmpty()) {
-                            throw new RuntimeException("Redirect missing Location header");
-                        }
-                        currentUrl = new URL(url, location).toString();
-                        continue;
-                    }
-                    if (code < 200 || code >= 300) {
-                        throw new RuntimeException("HTTP error " + code);
-                    }
-                    break;
-                }
+        attachServiceListener();
 
-                if (conn == null) {
-                    throw new RuntimeException("Too many redirects while downloading update");
-                }
+        Intent svc = new Intent(ctx, UpdateDownloadService.class);
+        svc.setAction(UpdateDownloadService.ACTION_START);
+        svc.putExtra(UpdateDownloadService.EXTRA_URL, rawUrl);
+        svc.putExtra(UpdateDownloadService.EXTRA_MODE, "patch".equals(mode) ? "patch" : "apk");
+        svc.putExtra(UpdateDownloadService.EXTRA_VERSION_CODE, versionCode);
+        svc.putExtra(UpdateDownloadService.EXTRA_VERSION_NAME, versionName);
 
-                long totalBytes = conn.getContentLengthLong();
-                long downloaded = 0L;
-                long lastNotifyAt = 0L;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ctx.startForegroundService(svc);
+        } else {
+            ctx.startService(svc);
+        }
 
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                     FileOutputStream fos = new FileOutputStream(tempFile)) {
-                    byte[] buf = new byte[16384];
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        fos.write(buf, 0, read);
-                        downloaded += read;
-                        long now = System.currentTimeMillis();
-                        if (now - lastNotifyAt >= 150L) {
-                            lastNotifyAt = now;
-                            emitProgress(downloaded, totalBytes);
-                        }
-                    }
-                    fos.getFD().sync();
-                }
-
-                if (!tempFile.renameTo(outFile)) {
-                    throw new RuntimeException("Failed to prepare downloaded APK");
-                }
-                emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    && !ctx.getPackageManager().canRequestPackageInstalls()) {
-                    JSObject ret = new JSObject();
-                    ret.put("started", false);
-                    ret.put("permissionRequired", true);
-                    call.resolve(ret);
-                    return;
-                }
-
-                installViaPackageInstallerOrFallback(ctx, outFile);
-
-                JSObject ret = new JSObject();
-                ret.put("started", true);
-                call.resolve(ret);
-            } catch (Exception e) {
-                call.reject("تعذر تحميل أو فتح التحديث: " + e.getMessage(), e);
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
-                }
-            }
-        });
+        JSObject ret = new JSObject();
+        ret.put("started", true);
+        ret.put("background", true);
+        call.resolve(ret);
     }
 
-    private void installViaPackageInstallerOrFallback(Context ctx, File outFile) {
+    public static void installApkFile(Context ctx, File outFile) {
         PackageInstaller.Session session = null;
         try {
             PackageInstaller packageInstaller = ctx.getPackageManager().getPackageInstaller();
@@ -1718,11 +2344,7 @@ public class AppUpdaterPlugin extends Plugin {
                 } catch (Exception ignored) {
                 }
             }
-            if (getActivity() != null) {
-                getActivity().runOnUiThread(() -> launchLegacyApkInstaller(ctx, outFile));
-            } else {
-                launchLegacyApkInstaller(ctx, outFile);
-            }
+            launchLegacyApkInstaller(ctx, outFile);
         }
     }
 
@@ -1739,18 +2361,6 @@ public class AppUpdaterPlugin extends Plugin {
             ctx.startActivity(installIntent);
         } catch (Exception ignored) {
         }
-    }
-
-    private void emitProgress(long downloadedBytes, long totalBytes) {
-        int pct = 0;
-        if (totalBytes > 0) {
-            pct = (int) Math.min(100L, Math.round((downloadedBytes * 100.0) / totalBytes));
-        }
-        JSObject data = new JSObject();
-        data.put("progress", pct);
-        data.put("downloadedBytes", downloadedBytes);
-        data.put("totalBytes", totalBytes);
-        notifyListeners("downloadProgress", data);
     }
 }
 `,
@@ -1801,6 +2411,28 @@ public class AppUpdaterPlugin extends Plugin {
         java = java.slice(0, lastBrace) + onCreateMethod + java.slice(lastBrace);
       }
     }
+  }
+
+  if (!java.includes('CAP_SERVER_PATH')) {
+    const otaGuard = [
+      '        try {',
+      '            android.content.SharedPreferences capSp = getSharedPreferences(com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME, MODE_PRIVATE);',
+      '            String otaPath = capSp.getString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, null);',
+      '            if (otaPath != null && !otaPath.isEmpty()) {',
+      '                android.content.SharedPreferences otaSp = getSharedPreferences(UpdateDownloadService.OTA_PREFS, MODE_PRIVATE);',
+      '                int otaNative = otaSp.getInt("ota_native_code", -1);',
+      '                java.io.File idx = new java.io.File(otaPath, "index.html");',
+      '                java.io.File qf = new java.io.File(otaPath, "data/quran-pages.json");',
+      '                if (otaNative != BuildConfig.VERSION_CODE || !idx.exists() || !qf.exists()) {',
+      '                    capSp.edit().remove(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH).apply();',
+      '                }',
+      '            }',
+      '        } catch (Exception ignored) {}',
+    ].join('\n');
+    java = java.replace(
+      /(super\.onCreate\s*\([^)]*\)\s*;)/,
+      `${otaGuard}\n        $1`,
+    );
   }
 
   if (!java.includes('WindowInsetsCompat')) {

@@ -27,8 +27,8 @@ export const MORNING_RECITERS: MorningReciterInfo[] = [
     id: 'ar.sudais',
     name: 'عبد الرحمن السديس',
     subtitle: 'تلاوة الحرم المكي (اقتصادية)',
-    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/sds/r1',
-    backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/abdul_rahman_sudais',
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1',
+    backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/abdurrahmaan_as-sudays',
   },
 ];
 
@@ -311,7 +311,11 @@ class MorningQuranController {
     const status = await getNativeMorningStatus();
     if (!status) return;
     const reciterId: MorningReciterId =
-      status.reciterId === 'ar.mahermuaiqly' ? 'ar.mahermuaiqly' : 'ar.yasserdosari';
+      status.reciterId === 'ar.mahermuaiqly'
+        ? 'ar.mahermuaiqly'
+        : status.reciterId === 'ar.sudais'
+          ? 'ar.sudais'
+          : 'ar.yasserdosari';
     const surah = Math.max(1, Math.min(114, status.surahNumber || 1));
     const posMs = Math.max(0, Math.floor(status.positionMs || 0));
 

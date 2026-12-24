@@ -11,11 +11,16 @@ const EXISTING_USER_KEYS = [
   'mushaf_read_pages_v1',
   'mushaf_saved_bookmark_v1',
   'mushaf_morning_quran_v1',
+  'mushaf_morning_quran_v2',
 ];
+
+export type UpdateDownloadMode = 'patch' | 'apk';
 
 export interface InstalledVersionInfo {
   versionCode: number;
   versionName: string;
+  nativeVersionCode: number;
+  supportsPatch: boolean;
   updateVersionUrl?: string;
   githubRepo?: string;
 }
@@ -23,7 +28,12 @@ export interface InstalledVersionInfo {
 export interface RemoteUpdateInfo {
   versionCode: number;
   versionName: string;
+  updateMode: UpdateDownloadMode;
   apkUrl: string;
+  patchUrl?: string;
+  apkSizeBytes?: number;
+  patchSizeBytes?: number;
+  minNativeVersionCode?: number;
   notes: string[];
   tagName: string;
 }
@@ -40,6 +50,17 @@ export interface UpdateDownloadProgress {
   totalBytes: number;
 }
 
+export interface NativeDownloadStateEvent {
+  status: 'idle' | 'downloading' | 'installing' | 'patch_ready' | 'error';
+  mode: UpdateDownloadMode;
+  versionCode: number;
+  versionName: string;
+  progress?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  error?: string;
+}
+
 interface PendingNotesRecord {
   versionCode: number;
   versionName: string;
@@ -50,27 +71,42 @@ interface NativeAppUpdaterPlugin {
   getAppInfo(): Promise<{
     versionCode: number;
     versionName: string;
+    nativeVersionCode?: number;
+    supportsPatch?: boolean;
     updateVersionUrl?: string;
     githubRepo?: string;
   }>;
+  getDownloadStatus?: () => Promise<NativeDownloadStateEvent>;
   checkLatestRelease?: () => Promise<{
     found: boolean;
     currentVersionCode?: number;
+    nativeVersionCode?: number;
+    minNativeVersionCode?: number;
+    updateMode?: string;
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
+    patchUrl?: string;
+    apkSizeBytes?: number;
+    patchSizeBytes?: number;
     changelog?: string[];
     tagName?: string;
   }>;
   canInstallPackages(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
-  downloadAndInstall(options: { url: string }): Promise<{
+  downloadAndInstall(options: {
+    url: string;
+    mode?: UpdateDownloadMode;
+    versionCode?: number;
+    versionName?: string;
+  }): Promise<{
     started: boolean;
+    background?: boolean;
     permissionRequired?: boolean;
   }>;
   addListener?: (
-    eventName: 'downloadProgress',
-    cb: (data: UpdateDownloadProgress) => void,
+    eventName: 'downloadProgress' | 'downloadState',
+    cb: (data: unknown) => void,
   ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
@@ -101,9 +137,12 @@ export function isNativeAppUpdaterAvailable(): boolean {
 export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
   const fallbackRepo =
     (import.meta.env.VITE_GITHUB_REPOSITORY as string | undefined)?.trim() || DEFAULT_GITHUB_REPO;
+  const fallbackCode = Number(appVersion.versionCode) || 1;
   const fallback: InstalledVersionInfo = {
-    versionCode: Number(appVersion.versionCode) || 1,
+    versionCode: fallbackCode,
     versionName: String(appVersion.versionName || '1.0.0'),
+    nativeVersionCode: fallbackCode,
+    supportsPatch: false,
     updateVersionUrl: `https://raw.githubusercontent.com/${fallbackRepo}/main/version.json`,
     githubRepo: fallbackRepo,
   };
@@ -115,10 +154,13 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
     const info = await plugin.getAppInfo();
     const code = Number(info?.versionCode);
     const name = typeof info?.versionName === 'string' ? info.versionName.trim() : '';
+    const nativeCode = Number(info?.nativeVersionCode);
     if (Number.isFinite(code) && code > 0 && name) {
       return {
         versionCode: code,
         versionName: name,
+        nativeVersionCode: Number.isFinite(nativeCode) && nativeCode > 0 ? nativeCode : code,
+        supportsPatch: Boolean(info?.supportsPatch),
         updateVersionUrl:
           typeof info?.updateVersionUrl === 'string' && info.updateVersionUrl.trim()
             ? info.updateVersionUrl.trim()
@@ -156,8 +198,26 @@ function parseTagVersion(tagName: unknown): { versionName: string; versionCode: 
   return { versionName, versionCode };
 }
 
+function resolveUpdateMode(
+  installed: InstalledVersionInfo,
+  patchUrl: string | undefined,
+  minNativeVersionCode: number,
+  explicitMode?: string,
+): UpdateDownloadMode {
+  if (
+    installed.supportsPatch &&
+    patchUrl &&
+    patchUrl.startsWith('https://') &&
+    installed.nativeVersionCode >= minNativeVersionCode &&
+    explicitMode !== 'apk'
+  ) {
+    return 'patch';
+  }
+  return 'apk';
+}
+
 async function checkLatestReleaseViaNative(
-  installedCode: number,
+  installed: InstalledVersionInfo,
 ): Promise<RemoteUpdateInfo | null> {
   const plugin = getNativeUpdaterPlugin();
   if (!plugin || typeof plugin.checkLatestRelease !== 'function') return null;
@@ -165,14 +225,21 @@ async function checkLatestReleaseViaNative(
     const res = await plugin.checkLatestRelease();
     if (!res?.found || !res.apkUrl || !res.versionName) return null;
     const vCode = Number(res.versionCode);
-    if (!Number.isFinite(vCode) || vCode <= installedCode) return null;
+    if (!Number.isFinite(vCode) || vCode <= installed.versionCode) return null;
     const notes = Array.isArray(res.changelog)
       ? res.changelog.map((n) => String(n).trim()).filter(Boolean)
       : [];
+    const patchUrl = typeof res.patchUrl === 'string' && res.patchUrl.startsWith('https://') ? res.patchUrl : undefined;
+    const minNative = Number(res.minNativeVersionCode) || vCode;
     return {
       versionCode: vCode,
       versionName: res.versionName,
+      updateMode: resolveUpdateMode(installed, patchUrl, minNative, res.updateMode),
       apkUrl: res.apkUrl,
+      patchUrl,
+      apkSizeBytes: Number(res.apkSizeBytes) > 0 ? Number(res.apkSizeBytes) : undefined,
+      patchSizeBytes: Number(res.patchSizeBytes) > 0 ? Number(res.patchSizeBytes) : undefined,
+      minNativeVersionCode: minNative,
       notes,
       tagName: res.tagName ?? `v${res.versionName}+${vCode}`,
     };
@@ -193,7 +260,7 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
 
   const installed = await getInstalledVersion();
 
-  const nativeFound = await checkLatestReleaseViaNative(installed.versionCode);
+  const nativeFound = await checkLatestReleaseViaNative(installed);
   if (nativeFound) {
     return nativeFound;
   }
@@ -219,12 +286,22 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       const json = (await rawRes.json()) as {
         latest_version_code?: number;
         latest_version_name?: string;
+        min_native_version_code?: number;
         download_url?: string;
+        patch_url?: string;
+        apk_size_bytes?: number;
+        patch_size_bytes?: number;
         changelog?: string[] | string;
       };
       const vCode = Number(json?.latest_version_code);
       const vName = typeof json?.latest_version_name === 'string' ? json.latest_version_name.trim() : '';
       const apkUrl = typeof json?.download_url === 'string' ? json.download_url.trim() : '';
+      const patchUrl =
+        typeof json?.patch_url === 'string' && json.patch_url.trim().startsWith('https://')
+          ? json.patch_url.trim()
+          : undefined;
+      const minNative = Number(json?.min_native_version_code) || vCode;
+
       if (Number.isFinite(vCode) && vCode > installed.versionCode && vName && apkUrl.startsWith('https://')) {
         const notes = Array.isArray(json.changelog)
           ? json.changelog.map((n) => String(n).trim()).filter(Boolean)
@@ -232,7 +309,12 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
         return {
           versionCode: vCode,
           versionName: vName,
+          updateMode: resolveUpdateMode(installed, patchUrl, minNative),
           apkUrl,
+          patchUrl,
+          apkSizeBytes: Number(json.apk_size_bytes) > 0 ? Number(json.apk_size_bytes) : undefined,
+          patchSizeBytes: Number(json.patch_size_bytes) > 0 ? Number(json.patch_size_bytes) : undefined,
+          minNativeVersionCode: minNative,
           notes,
           tagName: `v${vName}+${vCode}`,
         };
@@ -254,7 +336,7 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       prerelease?: boolean;
       tag_name?: string;
       body?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
+      assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
     };
 
     if (release.draft || release.prerelease) return null;
@@ -277,7 +359,9 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
     return {
       versionCode: parsedTag.versionCode,
       versionName: parsedTag.versionName,
+      updateMode: 'apk',
       apkUrl: apkAsset.browser_download_url,
+      apkSizeBytes: Number(apkAsset.size) > 0 ? Number(apkAsset.size) : undefined,
       notes,
       tagName: release.tag_name ?? `v${parsedTag.versionName}+${parsedTag.versionCode}`,
     };
@@ -285,6 +369,16 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
     return null;
   } finally {
     window.clearTimeout(timeoutId);
+  }
+}
+
+export async function getNativeDownloadStatus(): Promise<NativeDownloadStateEvent | null> {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.getDownloadStatus !== 'function') return null;
+  try {
+    return await plugin.getDownloadStatus();
+  } catch {
+    return null;
   }
 }
 
@@ -316,7 +410,38 @@ export function subscribeDownloadProgress(
   let removeFn: (() => void) | null = null;
   Promise.resolve(
     plugin.addListener('downloadProgress', (data) => {
-      if (active) callback(data);
+      if (active) callback(data as UpdateDownloadProgress);
+    }),
+  )
+    .then((handle) => {
+      if (!active) {
+        void handle?.remove?.();
+      } else {
+        removeFn = () => {
+          void handle?.remove?.();
+        };
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    active = false;
+    removeFn?.();
+  };
+}
+
+export function subscribeDownloadState(
+  callback: (event: NativeDownloadStateEvent) => void,
+): () => void {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.addListener !== 'function') {
+    return () => {};
+  }
+  let active = true;
+  let removeFn: (() => void) | null = null;
+  Promise.resolve(
+    plugin.addListener('downloadState', (data) => {
+      if (active) callback(data as NativeDownloadStateEvent);
     }),
   )
     .then((handle) => {
@@ -349,16 +474,27 @@ export function savePendingUpdateNotes(update: RemoteUpdateInfo): void {
   }
 }
 
-export async function downloadAndInstallUpdate(update: RemoteUpdateInfo): Promise<void> {
+export async function downloadAndInstallUpdate(
+  update: RemoteUpdateInfo,
+): Promise<{ started: boolean; background?: boolean; permissionRequired?: boolean }> {
   const plugin = getNativeUpdaterPlugin();
   if (!plugin) {
     throw new Error('التحديث الداخلي متاح داخل تطبيق أندرويد المثبت فقط.');
   }
   savePendingUpdateNotes(update);
-  const res = await plugin.downloadAndInstall({ url: update.apkUrl });
+  const usePatch = update.updateMode === 'patch' && Boolean(update.patchUrl);
+  const targetUrl = usePatch ? update.patchUrl! : update.apkUrl;
+
+  const res = await plugin.downloadAndInstall({
+    url: targetUrl,
+    mode: usePatch ? 'patch' : 'apk',
+    versionCode: update.versionCode,
+    versionName: update.versionName,
+  });
   if (res && res.started === false && res.permissionRequired) {
     await plugin.openInstallPermissionSettings();
   }
+  return res ?? { started: true };
 }
 
 export async function resolveWhatsNewOnLaunch(): Promise<WhatsNewInfo | null> {

@@ -71,10 +71,12 @@ import {
   canInstallPackages,
   checkForAppUpdate,
   downloadAndInstallUpdate,
+  getNativeDownloadStatus,
   markWhatsNewSeen,
   openInstallPermissionSettings,
   resolveWhatsNewOnLaunch,
   subscribeDownloadProgress,
+  subscribeDownloadState,
   type RemoteUpdateInfo,
   type UpdateDownloadProgress,
   type WhatsNewInfo,
@@ -447,39 +449,85 @@ export default function App() {
     };
   }, []);
 
-  const startUpdateDownload = useCallback(async (target: RemoteUpdateInfo) => {
-    const allowed = await canInstallPackages();
-    if (!allowed) {
-      setUpdatePhase('permission_needed');
-      await openInstallPermissionSettings();
-      return;
+  const updateProgressUnsubRef = useRef<(() => void) | null>(null);
+  const updateStateUnsubRef = useRef<(() => void) | null>(null);
+
+  const attachLiveUpdateListeners = useCallback(() => {
+    if (!updateProgressUnsubRef.current) {
+      updateProgressUnsubRef.current = subscribeDownloadProgress((p) => {
+        setUpdateProgress(p);
+      });
     }
-
-    if (updateBusyRef.current) return;
-    updateBusyRef.current = true;
-    setUpdateError(null);
-    setUpdatePhase('downloading');
-    setUpdateProgress({ progress: 0, downloadedBytes: 0, totalBytes: 0 });
-
-    const unsub = subscribeDownloadProgress((p) => {
-      setUpdateProgress(p);
-    });
-
-    try {
-      await downloadAndInstallUpdate(target);
-      setUpdatePhase('installing');
-    } catch (err) {
-      setUpdateError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
-      );
-      setUpdatePhase('error');
-    } finally {
-      unsub();
-      updateBusyRef.current = false;
+    if (!updateStateUnsubRef.current) {
+      updateStateUnsubRef.current = subscribeDownloadState((ev) => {
+        if (ev.status === 'downloading') {
+          setUpdatePhase('downloading');
+          updateBusyRef.current = true;
+        } else if (ev.status === 'installing') {
+          setUpdatePhase('installing');
+          updateBusyRef.current = false;
+        } else if (ev.status === 'patch_ready') {
+          setUpdateProgress((prev) => ({
+            ...prev,
+            progress: 100,
+          }));
+          updateBusyRef.current = false;
+        } else if (ev.status === 'error') {
+          setUpdateError(
+            ev.error || 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
+          );
+          setUpdatePhase('error');
+          updateBusyRef.current = false;
+        }
+      });
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      updateProgressUnsubRef.current?.();
+      updateProgressUnsubRef.current = null;
+      updateStateUnsubRef.current?.();
+      updateStateUnsubRef.current = null;
+    };
+  }, []);
+
+  const startUpdateDownload = useCallback(
+    async (target: RemoteUpdateInfo) => {
+      if (target.updateMode !== 'patch') {
+        const allowed = await canInstallPackages();
+        if (!allowed) {
+          setUpdatePhase('permission_needed');
+          await openInstallPermissionSettings();
+          return;
+        }
+      }
+
+      if (updateBusyRef.current) return;
+      updateBusyRef.current = true;
+      setUpdateError(null);
+      setUpdatePhase('downloading');
+      setUpdateProgress({ progress: 0, downloadedBytes: 0, totalBytes: 0 });
+      attachLiveUpdateListeners();
+
+      try {
+        const res = await downloadAndInstallUpdate(target);
+        if (res.started === false && res.permissionRequired) {
+          setUpdatePhase('permission_needed');
+          updateBusyRef.current = false;
+        }
+      } catch (err) {
+        setUpdateError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
+        );
+        setUpdatePhase('error');
+        updateBusyRef.current = false;
+      }
+    },
+    [attachLiveUpdateListeners],
+  );
 
   const remoteUpdateRef = useRef<RemoteUpdateInfo | null>(null);
   const updatePhaseRef = useRef<UpdateFlowPhase>('available');
@@ -493,13 +541,39 @@ export default function App() {
     updatePhaseRef.current = updatePhase;
   }, [updatePhase]);
 
-  // Check for post-update "What's New" notes & remote APK releases immediately on launch, reconnect & resume
+  // Check for post-update "What's New" notes & remote releases immediately on launch, reconnect & resume
   useEffect(() => {
     let active = true;
 
     void resolveWhatsNewOnLaunch().then((info) => {
       if (active && info) setWhatsNew(info);
     });
+
+    const syncNativeDownloadState = () => {
+      void getNativeDownloadStatus().then((st) => {
+        if (!active || !st || st.status === 'idle') return;
+        attachLiveUpdateListeners();
+        if (st.status === 'downloading') {
+          updateBusyRef.current = true;
+          setUpdatePhase('downloading');
+          setUpdateProgress({
+            progress: Number(st.progress) || 0,
+            downloadedBytes: Number(st.downloadedBytes) || 0,
+            totalBytes: Number(st.totalBytes) || 0,
+          });
+        } else if (st.status === 'installing') {
+          updateBusyRef.current = false;
+          setUpdatePhase('installing');
+          setUpdateProgress((prev) => ({ ...prev, progress: 100 }));
+        } else if (st.status === 'error') {
+          updateBusyRef.current = false;
+          if (remoteUpdateRef.current) {
+            setUpdateError(st.error || 'تعذر تحميل التحديث. يرجى إعادة المحاولة.');
+            setUpdatePhase('error');
+          }
+        }
+      });
+    };
 
     const runUpdateCheck = (force = false) => {
       if (!active || remoteUpdateRef.current || updateCheckInFlightRef.current) return;
@@ -515,6 +589,7 @@ export default function App() {
             setSettingsOpen(false);
             setIndexOpen(false);
             setTafsirOpen(false);
+            syncNativeDownloadState();
           }
         })
         .finally(() => {
@@ -523,23 +598,25 @@ export default function App() {
     };
 
     runUpdateCheck(true);
+    syncNativeDownloadState();
 
     // Quick cold-boot retry in case Wi-Fi / mobile data finished connecting right after launch
     const bootRetryTimer = window.setTimeout(() => {
       if (!document.hidden && !remoteUpdateRef.current) {
         runUpdateCheck(true);
       }
-    }, 4000);
+    }, 3500);
 
-    // Periodic foreground check every 3 minutes so newly pushed releases appear without manual action
+    // Periodic foreground check every 60 seconds so newly published updates appear promptly
     const periodicTimer = window.setInterval(() => {
       if (!document.hidden && !remoteUpdateRef.current) {
         runUpdateCheck(false);
       }
-    }, 180_000);
+    }, 60_000);
 
     const handleResume = () => {
       if (document.hidden) return;
+      syncNativeDownloadState();
       if (remoteUpdateRef.current && updatePhaseRef.current === 'permission_needed') {
         const pendingTarget = remoteUpdateRef.current;
         void canInstallPackages().then((allowed) => {
@@ -574,7 +651,7 @@ export default function App() {
       window.removeEventListener('focus', handleResume);
       window.removeEventListener('online', handleOnline);
     };
-  }, [startUpdateDownload]);
+  }, [startUpdateDownload, attachLiveUpdateListeners]);
 
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));
