@@ -61,6 +61,13 @@ export const RECITERS: Reciter[] = [
     bitrate: 64,
     mp3BaseUrl: 'https://cdn.mp3quran.net/audio/ali-hudhaifi/r1',
   },
+  {
+    id: 'ar.khalidaljalil',
+    name: 'خالد الجليل',
+    style: 'مرتل',
+    bitrate: 128,
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1',
+  },
 ];
 
 /** Complete 114 Surahs with standard Madani Mushaf (604-page) starting pages */

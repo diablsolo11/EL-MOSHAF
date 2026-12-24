@@ -30,6 +30,13 @@ export const MORNING_RECITERS: MorningReciterInfo[] = [
     mp3BaseUrl: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1',
     backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/abdurrahmaan_as-sudays',
   },
+  {
+    id: 'ar.khalidaljalil',
+    name: 'خالد الجليل',
+    subtitle: 'تلاوة خاشعة ومؤثرة',
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1',
+    backupMp3BaseUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.khalidaljalil',
+  },
 ];
 
 export const MORNING_DURATION_OPTIONS: Array<{ minutes: number; label: string }> = [
@@ -110,7 +117,12 @@ export function getSurahStreamUrl(
   const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNumber || 1)));
   const reciter = getMorningReciter(reciterId);
   const base = useBackupMirror ? reciter.backupMp3BaseUrl : reciter.mp3BaseUrl;
-  return `${base}/${String(safeSurah).padStart(3, '0')}.mp3`;
+  // islamic.network backup mirror for Khalid Al-Jaleel uses unpadded surah numbers (1.mp3..114.mp3)
+  const fileName =
+    useBackupMirror && reciterId === 'ar.khalidaljalil'
+      ? `${safeSurah}.mp3`
+      : `${String(safeSurah).padStart(3, '0')}.mp3`;
+  return `${base}/${fileName}`;
 }
 
 export function getLocalDateKey(date: Date = new Date()): string {
@@ -315,7 +327,9 @@ class MorningQuranController {
         ? 'ar.mahermuaiqly'
         : status.reciterId === 'ar.sudais'
           ? 'ar.sudais'
-          : 'ar.yasserdosari';
+          : status.reciterId === 'ar.khalidaljalil'
+            ? 'ar.khalidaljalil'
+            : 'ar.yasserdosari';
     const surah = Math.max(1, Math.min(114, status.surahNumber || 1));
     const posMs = Math.max(0, Math.floor(status.positionMs || 0));
 

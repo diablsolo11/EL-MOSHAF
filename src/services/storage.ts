@@ -175,7 +175,9 @@ export function loadMorningQuran(): MorningQuranConfig {
       ? 'ar.mahermuaiqly'
       : saved.reciterId === 'ar.sudais'
         ? 'ar.sudais'
-        : 'ar.yasserdosari';
+        : saved.reciterId === 'ar.khalidaljalil'
+          ? 'ar.khalidaljalil'
+          : 'ar.yasserdosari';
   const resumeSurah =
     typeof saved.resumeSurah === 'number' && Number.isFinite(saved.resumeSurah)
       ? Math.max(1, Math.min(114, Math.floor(saved.resumeSurah)))

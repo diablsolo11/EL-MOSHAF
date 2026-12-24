@@ -72,6 +72,8 @@ import {
   checkForAppUpdate,
   downloadAndInstallUpdate,
   getNativeDownloadStatus,
+  isDeviceOnWifi,
+  isNightAutoUpdateWindow,
   markWhatsNewSeen,
   openInstallPermissionSettings,
   resolveWhatsNewOnLaunch,
@@ -591,6 +593,18 @@ export default function App() {
             setIndexOpen(false);
             setTafsirOpen(false);
             syncNativeDownloadState();
+            if (isNightAutoUpdateWindow() && !updateBusyRef.current) {
+              void isDeviceOnWifi().then((onWifi) => {
+                if (!active || !onWifi || updateBusyRef.current) return;
+                void getNativeDownloadStatus().then((st) => {
+                  if (!active || updateBusyRef.current) return;
+                  if (st && (st.status === 'downloading' || st.status === 'installing' || st.status === 'patch_ready')) {
+                    return;
+                  }
+                  void startUpdateDownload(found);
+                });
+              });
+            }
           }
         })
         .finally(() => {

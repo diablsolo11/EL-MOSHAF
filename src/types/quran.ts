@@ -113,7 +113,7 @@ export interface RemindersConfig {
   afterFajr: ReminderItem;
 }
 
-export type MorningReciterId = 'ar.yasserdosari' | 'ar.mahermuaiqly' | 'ar.sudais';
+export type MorningReciterId = 'ar.yasserdosari' | 'ar.mahermuaiqly' | 'ar.sudais' | 'ar.khalidaljalil';
 
 export interface MorningQuranConfig {
   enabled: boolean;

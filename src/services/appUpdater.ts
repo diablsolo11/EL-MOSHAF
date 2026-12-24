@@ -102,6 +102,7 @@ interface NativeAppUpdaterPlugin {
     tagName?: string;
   }>;
   canInstallPackages(): Promise<{ allowed: boolean }>;
+  isWifiConnected?: () => Promise<{ connected: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
   downloadAndInstall(options: {
     url: string;
@@ -545,6 +546,22 @@ export async function downloadAndInstallUpdate(
     await plugin.openInstallPermissionSettings();
   }
   return res ?? { started: true };
+}
+
+export function isNightAutoUpdateWindow(date: Date = new Date()): boolean {
+  const hour = date.getHours();
+  return hour >= 0 && hour < 5;
+}
+
+export async function isDeviceOnWifi(): Promise<boolean> {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.isWifiConnected !== 'function') return false;
+  try {
+    const res = await plugin.isWifiConnected();
+    return Boolean(res?.connected);
+  } catch {
+    return false;
+  }
 }
 
 export async function resolveWhatsNewOnLaunch(): Promise<WhatsNewInfo | null> {

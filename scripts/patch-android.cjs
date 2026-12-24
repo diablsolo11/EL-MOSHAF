@@ -790,9 +790,17 @@ public class MorningQuranService extends Service {
         return SURAH_NAMES[idx];
     }
 
+    private static String normalizeReciterId(String reciterId) {
+        if ("ar.mahermuaiqly".equals(reciterId)) return "ar.mahermuaiqly";
+        if ("ar.sudais".equals(reciterId)) return "ar.sudais";
+        if ("ar.khalidaljalil".equals(reciterId)) return "ar.khalidaljalil";
+        return "ar.yasserdosari";
+    }
+
     private static String getReciterLabelAr(String reciterId) {
         if ("ar.mahermuaiqly".equals(reciterId)) return "ماهر المعيقلي";
         if ("ar.sudais".equals(reciterId)) return "عبد الرحمن السديس";
+        if ("ar.khalidaljalil".equals(reciterId)) return "خالد الجليل";
         return "ياسر الدوسري";
     }
 
@@ -1185,16 +1193,16 @@ public class MorningQuranService extends Service {
         if (intent != null) {
             String reciter = intent.getStringExtra(EXTRA_RECITER);
             if (reciter != null && !reciter.isEmpty()) {
-                activeReciter = "ar.mahermuaiqly".equals(reciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(reciter) ? "ar.sudais" : "ar.yasserdosari");
+                activeReciter = normalizeReciterId(reciter);
             } else {
-                activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(defaultReciter) ? "ar.sudais" : "ar.yasserdosari");
+                activeReciter = normalizeReciterId(defaultReciter);
             }
             activeSurah = Math.max(1, Math.min(114, intent.getIntExtra(EXTRA_SURAH, defaultSurah)));
             seekMs = Math.max(0, intent.getIntExtra(EXTRA_POSITION_MS, defaultPosMs));
             durationMin = Math.max(5, Math.min(180, intent.getIntExtra(EXTRA_DURATION_MIN, defaultDuration)));
             ignoreRingerMode = intent.getBooleanExtra(EXTRA_IGNORE_RINGER_MODE, false);
         } else {
-            activeReciter = "ar.mahermuaiqly".equals(defaultReciter) ? "ar.mahermuaiqly" : ("ar.sudais".equals(defaultReciter) ? "ar.sudais" : "ar.yasserdosari");
+            activeReciter = normalizeReciterId(defaultReciter);
             activeSurah = Math.max(1, Math.min(114, defaultSurah));
             ignoreRingerMode = false;
         }
@@ -1334,6 +1342,10 @@ public class MorningQuranService extends Service {
     private String buildStreamUrl(String reciter, int surah, boolean useBackupMirror) {
         String padded = String.format(java.util.Locale.US, "%03d", surah);
         if (useBackupMirror) {
+            if ("ar.khalidaljalil".equals(reciter)) {
+                // islamic.network mirror uses unpadded Surah numbers (1.mp3..114.mp3)
+                return "https://cdn.islamic.network/quran/audio-surah/128/ar.khalidaljalil/" + surah + ".mp3";
+            }
             String backupBase = "ar.mahermuaiqly".equals(reciter)
                 ? "https://download.quranicaudio.com/quran/maher_256/"
                 : ("ar.sudais".equals(reciter)
@@ -1345,7 +1357,9 @@ public class MorningQuranService extends Service {
             ? "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/"
             : ("ar.sudais".equals(reciter)
                 ? "https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/"
-                : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/");
+                : ("ar.khalidaljalil".equals(reciter)
+                    ? "https://cdn.mp3quran.net/audio/khalid-jalil/r1/"
+                    : "https://cdn.mp3quran.net/audio/yasser-dosari/r1/"));
         return primaryBase + padded + ".mp3";
     }
 
@@ -1469,12 +1483,19 @@ import java.util.Calendar;
 
 public class MorningQuranReceiver extends BroadcastReceiver {
     public static final String ACTION_ALARM = "${pkgName}.MORNING_QURAN_ALARM";
+    public static final String ACTION_NIGHT_UPDATE_CHECK = "${pkgName}.NIGHT_UPDATE_CHECK";
     public static final String PREFS = "elmoshaf_morning_quran";
     private static final int ALARM_REQ_CODE = 4102;
+    private static final int ALARM_NIGHT_REQ_CODE = 4215;
 
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent != null ? intent.getAction() : null;
+        if (ACTION_NIGHT_UPDATE_CHECK.equals(action)) {
+            scheduleNightUpdateCheck(context.getApplicationContext());
+            UpdateCheckWorker.enqueueOneTimeNow(context.getApplicationContext());
+            return;
+        }
         if (MorningQuranService.ACTION_STOP.equals(action)
             || MorningQuranService.ACTION_PAUSE.equals(action)
             || MorningQuranService.ACTION_RESUME.equals(action)
@@ -1503,6 +1524,7 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             if (enabled) {
                 scheduleNext(context, hour, minute);
             }
+            scheduleNightUpdateCheck(context.getApplicationContext());
             UpdateCheckWorker.schedule(context.getApplicationContext());
             return;
         }
@@ -1574,6 +1596,39 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         am.cancel(pi);
+    }
+
+    public static void scheduleNightUpdateCheck(Context context) {
+        try {
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, 0);
+            cal.set(Calendar.MINUTE, 5);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            if (cal.getTimeInMillis() <= System.currentTimeMillis() + 60_000L) {
+                cal.add(Calendar.DAY_OF_YEAR, 1);
+            }
+
+            Intent i = new Intent(context, MorningQuranReceiver.class);
+            i.setAction(ACTION_NIGHT_UPDATE_CHECK);
+            PendingIntent pi = PendingIntent.getBroadcast(
+                context,
+                ALARM_NIGHT_REQ_CODE,
+                i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
+            long triggerAt = cal.getTimeInMillis();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        } catch (Exception ignored) {
+        }
     }
 }
 `,
@@ -1712,15 +1767,21 @@ public class MorningQuranPlugin extends Plugin {
     path.join(pkgDir, 'UpdateInstallReceiver.java'),
     `package ${pkgName};
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
+import androidx.core.app.NotificationCompat;
 import java.io.File;
 
 public class UpdateInstallReceiver extends BroadcastReceiver {
     public static final String ACTION_OPEN_INSTALLER = "${pkgName}.ACTION_OPEN_APK_INSTALLER";
+    private static final int CONFIRM_NOTIF_ID = 4210;
 
     @SuppressWarnings("deprecation")
     private static Intent extractConfirmIntent(Intent intent) {
@@ -1728,6 +1789,35 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
             return intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
         }
         return intent.getParcelableExtra(Intent.EXTRA_INTENT);
+    }
+
+    private static void postInstallNotification(Context ctx, String title, String body, PendingIntent pi) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                    UpdateCheckWorker.ALERT_CHANNEL_ID,
+                    "إشعارات توفر تحديث جديد",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                nm.createNotificationChannel(ch);
+            }
+            int iconRes = ctx.getResources().getIdentifier("ic_stat_elmoshaf", "drawable", ctx.getPackageName());
+            if (iconRes == 0) iconRes = ctx.getApplicationInfo().icon;
+            Notification notif = new NotificationCompat.Builder(ctx, UpdateCheckWorker.ALERT_CHANNEL_ID)
+                .setSmallIcon(iconRes)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+            nm.notify(CONFIRM_NOTIF_ID, notif);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -1748,6 +1838,21 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
             if (confirmIntent != null) {
                 confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try {
+                    PendingIntent confirmPi = PendingIntent.getActivity(
+                        context,
+                        215,
+                        confirmIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    );
+                    postInstallNotification(
+                        context,
+                        "تحديث المصحف الشريف جاهز للتثبيت",
+                        "اضغط هنا لإكمال التثبيت الآن دون إعادة التحميل",
+                        confirmPi
+                    );
+                } catch (Exception ignored) {
+                }
+                try {
                     context.startActivity(confirmIntent);
                 } catch (Exception ignored) {
                 }
@@ -1757,6 +1862,22 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
 
         if (status == PackageInstaller.STATUS_SUCCESS) {
             if (outFile.exists()) outFile.delete();
+            UpdateCheckWorker.cancelAvailableAlert(context);
+            Intent openIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (openIntent == null) openIntent = new Intent(context, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent openPi = PendingIntent.getActivity(
+                context,
+                216,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            postInstallNotification(
+                context,
+                "تم تحديث المصحف الشريف بنجاح",
+                "تم تثبيت أحدث إصدار تلقائياً · اضغط للفتح",
+                openPi
+            );
             return;
         }
 
@@ -2080,13 +2201,13 @@ public class UpdateDownloadService extends Service {
         }
     }
 
-    private void showFinalNotification(String title, String body, PendingIntent pi) {
+    private static void showFinalNotificationStatic(Context ctx, String title, String body, PendingIntent pi) {
         try {
-            ensureChannelStatic(this);
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            ensureChannelStatic(ctx);
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
-                Notification done = new NotificationCompat.Builder(this, CHANNEL_ID)
-                    .setSmallIcon(resolveNotifIcon(this))
+                Notification done = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+                    .setSmallIcon(resolveNotifIcon(ctx))
                     .setContentTitle(title)
                     .setContentText(body)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -2102,6 +2223,10 @@ public class UpdateDownloadService extends Service {
         }
     }
 
+    private void showFinalNotification(String title, String body, PendingIntent pi) {
+        showFinalNotificationStatic(this, title, body, pi);
+    }
+
     private void failDownload(String message) {
         currentStatus = "error";
         currentError = message;
@@ -2115,7 +2240,7 @@ public class UpdateDownloadService extends Service {
         stopSelf();
     }
 
-    private void downloadUrlToFile(String rawUrl, File tempFile) throws Exception {
+    private static void downloadUrlToFileStatic(String rawUrl, File tempFile, UpdateDownloadService serviceForProgress) throws Exception {
         HttpURLConnection conn = null;
         try {
             String currentUrl = rawUrl;
@@ -2168,17 +2293,166 @@ public class UpdateDownloadService extends Service {
                 while ((read = in.read(buf)) != -1) {
                     fos.write(buf, 0, read);
                     downloaded += read;
-                    long now = System.currentTimeMillis();
-                    if (now - lastNotifyAt >= 250L) {
-                        lastNotifyAt = now;
-                        updateProgress(downloaded, totalBytes);
+                    if (serviceForProgress != null) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastNotifyAt >= 250L) {
+                            lastNotifyAt = now;
+                            serviceForProgress.updateProgress(downloaded, totalBytes);
+                        }
+                    } else {
+                        currentDownloadedBytes = downloaded;
+                        currentTotalBytes = totalBytes;
+                        currentProgress = totalBytes > 0 ? (int) Math.min(100L, Math.round((downloaded * 100.0) / totalBytes)) : 0;
                     }
                 }
                 fos.getFD().sync();
             }
-            updateProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
+            if (serviceForProgress != null) {
+                serviceForProgress.updateProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
+            } else {
+                currentDownloadedBytes = downloaded;
+                currentTotalBytes = totalBytes > 0 ? totalBytes : downloaded;
+                currentProgress = 100;
+            }
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void downloadUrlToFile(String rawUrl, File tempFile) throws Exception {
+        downloadUrlToFileStatic(rawUrl, tempFile, this);
+    }
+
+    /**
+     * Runs safely on WorkManager's background thread during 00:00-04:59 on Wi-Fi
+     * without calling startForegroundService() (avoids ForegroundServiceStartNotAllowedException on Android 12+).
+     */
+    public static boolean performSilentNightUpdate(
+        Context ctx,
+        String rawUrl,
+        String mode,
+        long targetVersionCode,
+        String targetVersionName
+    ) {
+        if (ctx == null || rawUrl == null || !rawUrl.startsWith("https://") || downloadRunning) {
+            return false;
+        }
+        downloadRunning = true;
+        currentMode = mode;
+        currentVersionCode = targetVersionCode;
+        currentVersionName = targetVersionName != null ? targetVersionName : "";
+        currentStatus = "downloading";
+        currentProgress = 0;
+        currentDownloadedBytes = 0L;
+        currentTotalBytes = 0L;
+        currentError = "";
+        try {
+            if ("delta".equals(mode) || "patch".equals(mode)) {
+                boolean isDelta = "delta".equals(mode);
+                File updatesDir = new File(ctx.getCacheDir(), "updates");
+                if (!updatesDir.exists()) updatesDir.mkdirs();
+                File zipTemp = new File(updatesDir, "web-patch.zip.tmp");
+                if (zipTemp.exists()) zipTemp.delete();
+
+                downloadUrlToFileStatic(rawUrl, zipTemp, null);
+
+                File stagingDir = new File(ctx.getFilesDir(), "ota_staging_" + targetVersionCode);
+                deleteRecursive(stagingDir);
+                if (!stagingDir.mkdirs()) throw new IOException("Cannot prepare OTA directory");
+
+                copyBundledStaticTree(ctx, stagingDir);
+                if (isDelta) copyPreservedVendorBundles(ctx, stagingDir);
+                unzipSafely(zipTemp, stagingDir);
+                if (zipTemp.exists()) zipTemp.delete();
+
+                File indexFile = new File(stagingDir, "index.html");
+                File quranFile = new File(stagingDir, "data/quran-pages.json");
+                if (!indexFile.exists() || !quranFile.exists()) {
+                    deleteRecursive(stagingDir);
+                    throw new IOException("Incomplete patch bundle");
+                }
+                if (isDelta && !hasAnyVendorJs(new File(stagingDir, "assets"))) {
+                    deleteRecursive(stagingDir);
+                    throw new IOException("Missing local vendor bundle for delta update");
+                }
+
+                File finalDir = new File(ctx.getFilesDir(), "ota_v" + targetVersionCode);
+                deleteRecursive(finalDir);
+                if (!stagingDir.renameTo(finalDir)) throw new IOException("Failed to activate OTA bundle");
+
+                SharedPreferences capPrefs = ctx.getSharedPreferences(WebView.WEBVIEW_PREFS_NAME, Context.MODE_PRIVATE);
+                capPrefs.edit().putString(WebView.CAP_SERVER_PATH, finalDir.getAbsolutePath()).apply();
+
+                SharedPreferences otaPrefs = ctx.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+                otaPrefs.edit()
+                    .putLong("ota_version_code", targetVersionCode)
+                    .putString("ota_version_name", currentVersionName)
+                    .putInt("ota_native_code", BuildConfig.VERSION_CODE)
+                    .putString("ota_path", finalDir.getAbsolutePath())
+                    .apply();
+
+                File[] children = ctx.getFilesDir().listFiles();
+                if (children != null) {
+                    for (File f : children) {
+                        if (f.isDirectory() && f.getName().startsWith("ota_v") && !f.getName().equals(finalDir.getName())) {
+                            deleteRecursive(f);
+                        }
+                    }
+                }
+
+                currentOtaPath = finalDir.getAbsolutePath();
+                currentStatus = "patch_ready";
+                UpdateCheckWorker.cancelAvailableAlert(ctx);
+                String verLabel = currentVersionName.isEmpty() ? "" : (" v" + currentVersionName);
+                showFinalNotificationStatic(
+                    ctx,
+                    "تم تحديث المصحف الشريف تلقائياً" + verLabel,
+                    isDelta ? "تم تحميل التغييرات الجديدة فقط وتثبيتها ليلاً عبر الواي فاي" : "تم تثبيت التحديث ليلاً عبر الواي فاي",
+                    createOpenAppPendingIntent(ctx)
+                );
+                return true;
+            }
+
+            // APK silent night download & PackageInstaller commit (uses USER_ACTION_NOT_REQUIRED on Android 12+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                currentStatus = "idle";
+                return false;
+            }
+            File updatesDir = new File(ctx.getCacheDir(), "updates");
+            if (!updatesDir.exists()) updatesDir.mkdirs();
+            File tempFile = new File(updatesDir, "app-update.apk.tmp");
+            File outFile = new File(updatesDir, "app-update.apk");
+            if (tempFile.exists()) tempFile.delete();
+            if (outFile.exists()) outFile.delete();
+
+            downloadUrlToFileStatic(rawUrl, tempFile, null);
+            if (!tempFile.renameTo(outFile)) throw new IOException("Failed to prepare downloaded APK");
+
+            currentStatus = "installing";
+            UpdateCheckWorker.cancelAvailableAlert(ctx);
+            Intent installAction = new Intent(ctx, UpdateInstallReceiver.class);
+            installAction.setAction(UpdateInstallReceiver.ACTION_OPEN_INSTALLER);
+            PendingIntent installPi = PendingIntent.getBroadcast(
+                ctx,
+                202,
+                installAction,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            String verLabel = currentVersionName.isEmpty() ? "" : (" v" + currentVersionName);
+            showFinalNotificationStatic(
+                ctx,
+                "اكتمل التحميل الليلي للتحديث" + verLabel,
+                "جاري تثبيت التحديث تلقائياً · اضغط هنا إذا لم يبدأ",
+                installPi
+            );
+            AppUpdaterPlugin.installApkFile(ctx, outFile);
+            return true;
+        } catch (Exception e) {
+            currentStatus = "idle";
+            currentError = e.getMessage() != null ? e.getMessage() : "";
+            return false;
+        } finally {
+            downloadRunning = false;
         }
     }
 
@@ -2462,17 +2736,24 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 import com.getcapacitor.JSObject;
+import java.util.Calendar;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
@@ -2480,9 +2761,37 @@ public class UpdateCheckWorker extends Worker {
     public static final String ALERT_CHANNEL_ID = "elmoshaf_app_update_alert_v1";
     private static final int ALERT_NOTIF_ID = 4209;
     private static final String UNIQUE_WORK_NAME = "ElMoshafUpdateCheckWork";
+    private static final String UNIQUE_ONCE_WORK_NAME = "ElMoshafNightUpdateCheckOnce";
+    private static final long NIGHT_RETRY_COOLDOWN_MS = 30L * 60L * 1000L;
 
     public UpdateCheckWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
+    }
+
+    public static boolean isNightAutoUpdateWindow() {
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return hour >= 0 && hour < 5;
+    }
+
+    @SuppressWarnings("deprecation")
+    public static boolean isWifiConnected(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network net = cm.getActiveNetwork();
+                if (net == null) return false;
+                NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+                return caps != null
+                    && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            }
+            NetworkInfo info = cm.getActiveNetworkInfo();
+            return info != null && info.isConnected() && info.getType() == ConnectivityManager.TYPE_WIFI;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public static void schedule(Context ctx) {
@@ -2501,6 +2810,25 @@ public class UpdateCheckWorker extends Worker {
             WorkManager.getInstance(appCtx).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
+                req
+            );
+            MorningQuranReceiver.scheduleNightUpdateCheck(appCtx);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void enqueueOneTimeNow(Context ctx) {
+        try {
+            Context appCtx = ctx.getApplicationContext();
+            Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+            OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(UpdateCheckWorker.class)
+                .setConstraints(constraints)
+                .build();
+            WorkManager.getInstance(appCtx).enqueueUniqueWork(
+                UNIQUE_ONCE_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
                 req
             );
         } catch (Exception ignored) {
@@ -2555,6 +2883,40 @@ public class UpdateCheckWorker extends Worker {
             }
 
             SharedPreferences otaPrefs = ctx.getSharedPreferences(UpdateDownloadService.OTA_PREFS, Context.MODE_PRIVATE);
+
+            // Night window (12:00 AM -> 4:59 AM) on Wi-Fi: automatically download & install
+            if (isNightAutoUpdateWindow() && isWifiConnected(ctx)) {
+                long lastApplied = otaPrefs.getLong("last_night_auto_applied_code", 0L);
+                long lastFailCode = otaPrefs.getLong("last_night_auto_fail_code", 0L);
+                long lastFailAt = otaPrefs.getLong("last_night_auto_fail_at", 0L);
+                boolean inCooldown = lastFailCode == latestCode && (System.currentTimeMillis() - lastFailAt) < NIGHT_RETRY_COOLDOWN_MS;
+                boolean canInstallApk = !"apk".equals(mode)
+                    || Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                    || ctx.getPackageManager().canRequestPackageInstalls();
+
+                if (lastApplied < latestCode && !inCooldown && canInstallApk) {
+                    String targetUrl = "delta".equals(mode)
+                        ? found.optString("deltaUrl", "")
+                        : ("patch".equals(mode) ? found.optString("patchUrl", "") : found.optString("apkUrl", ""));
+                    if (targetUrl.startsWith("https://")) {
+                        boolean ok = UpdateDownloadService.performSilentNightUpdate(ctx, targetUrl, mode, latestCode, latestName);
+                        if (ok) {
+                            otaPrefs.edit()
+                                .putLong("last_night_auto_applied_code", latestCode)
+                                .putLong("last_notified_update_code", latestCode)
+                                .apply();
+                            return Result.success();
+                        }
+                        otaPrefs.edit()
+                            .putLong("last_night_auto_fail_code", latestCode)
+                            .putLong("last_night_auto_fail_at", System.currentTimeMillis())
+                            .apply();
+                        return Result.success();
+                    }
+                }
+            }
+
+            // Daytime (5:00 AM -> 11:59 PM) or non-Wi-Fi: manual update only -> notify user even if app is killed/removed from RAM
             long lastNotified = otaPrefs.getLong("last_notified_update_code", 0L);
             if (lastNotified >= latestCode) {
                 return Result.success();
@@ -3016,6 +3378,13 @@ public class AppUpdaterPlugin extends Plugin {
             || getContext().getPackageManager().canRequestPackageInstalls();
         JSObject ret = new JSObject();
         ret.put("allowed", allowed);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void isWifiConnected(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("connected", UpdateCheckWorker.isWifiConnected(getContext()));
         call.resolve(ret);
     }
 
