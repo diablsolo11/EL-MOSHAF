@@ -27,7 +27,7 @@ export const MORNING_RECITERS: MorningReciterInfo[] = [
     id: 'ar.sudais',
     name: 'عبد الرحمن السديس',
     subtitle: 'تلاوة الحرم المكي (اقتصادية)',
-    mp3BaseUrl: 'https://server11.mp3quran.net/sds',
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/sds/r1',
     backupMp3BaseUrl: 'https://download.quranicaudio.com/quran/abdul_rahman_sudais',
   },
 ];

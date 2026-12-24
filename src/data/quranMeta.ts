@@ -52,7 +52,7 @@ export const RECITERS: Reciter[] = [
     name: 'عبد الرحمن السديس',
     style: 'مرتل',
     bitrate: 64,
-    mp3BaseUrl: 'https://server11.mp3quran.net/sds',
+    mp3BaseUrl: 'https://cdn.mp3quran.net/audio/sds/r1',
   },
   {
     id: 'ar.hudhaify',
