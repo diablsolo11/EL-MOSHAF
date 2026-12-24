@@ -99,12 +99,27 @@ export function AppUpdateModal({
             هناك إصدار جديد
           </h2>
           <p className="text-xs font-semibold tabular-nums" style={{ color: 'var(--accent-primary)' }}>
-            الإصدار v{update.versionName} متوفر الآن
-            {expectedBytes ? ` · ${formatReadableSize(expectedBytes)}` : ''}
+            الإصدار{' '}
+            <span dir="ltr" className="inline-block">
+              v{update.versionName}
+            </span>{' '}
+            متوفر الآن
+            {expectedBytes ? (
+              <>
+                {' · '}
+                <span dir="ltr" className="inline-block">
+                  {formatReadableSize(expectedBytes)}
+                </span>
+              </>
+            ) : null}
           </p>
-          {isOta && (
+          {isOta ? (
             <p className="text-[11px]" style={{ color: 'var(--accent-brass)' }}>
               تحديث ذكي للتغييرات الجديدة فقط دون إعادة تحميل كامل التطبيق
+            </p>
+          ) : (
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              يتضمن ترقية في المحرك الداخلي للتطبيق؛ التحديثات الاعتيادية اللاحقة تحمّل التغييرات الجديدة فقط
             </p>
           )}
         </div>
@@ -224,9 +239,9 @@ export function AppUpdateModal({
               className="flex items-center justify-between text-[11px] tabular-nums"
               style={{ color: 'var(--text-muted)' }}
             >
-              <span>{pct}%</span>
+              <span dir="ltr">{pct}%</span>
               {progress.totalBytes > 0 ? (
-                <span>
+                <span dir="ltr">
                   {formatReadableSize(progress.downloadedBytes)} / {formatReadableSize(progress.totalBytes)}
                 </span>
               ) : (
