@@ -1,18 +1,18 @@
 {
-  "latest_version_code": 13,
-  "latest_version_name": "1.1.11",
-  "min_native_version_code": 13,
+  "latest_version_code": 14,
+  "latest_version_name": "1.1.12",
+  "min_native_version_code": 14,
   "vendor_asset": "assets/vendor-D3J3n9xW.js",
-  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.11%2B13/EL-MOSHAF-v1.1.11.apk",
-  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.11%2B13/EL-MOSHAF-patch-v1.1.11.zip",
-  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.11%2B13/EL-MOSHAF-delta-v1.1.11.zip",
-  "apk_size_bytes": 5384176,
-  "patch_size_bytes": 138015,
-  "delta_size_bytes": 53509,
+  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-v1.1.12.apk",
+  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-patch-v1.1.12.zip",
+  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.12%2B14/EL-MOSHAF-delta-v1.1.12.zip",
+  "apk_size_bytes": 7383168,
+  "patch_size_bytes": 137990,
+  "delta_size_bytes": 53484,
   "changelog": [
-    "مشغل صوتي احترافي في الخلفية وشاشة القفل مع صورة المصحف وشريط التقدم وزر التوقف والاستئناف فقط",
-    "إظهار إشعار منبثق (Pop-up) لتقدم التنزيل تلقائياً عند الخروج من التطبيق أثناء التحديث",
-    "تنبيه فوري خارج التطبيق في لوحة الإشعارات فور صدور أي تحديث جديد",
-    "تقليص حجم التحديثات المستقبلية إلى التغييرات الجديدة فقط (~55 كيلوبايت) دون إعادة تنزيل المكتبات أو كامل التطبيق"
+    "ترقية مشغل التلاوة في الخلفية إلى محرك ExoPlayer لبدء القراءة فورياً خلال أقل من ثانية",
+    "الاستئناف المباشر من موضع التوقف في السور الطويلة دون إعادة تحميل بداية الملف",
+    "تحويل تلقائي سريع للخادم الاحتياطي خلال 7 ثوانٍ فقط في حال بطء الاتصال",
+    "إصلاح تحديث حالة «جارٍ التحميل» لتطابق بدء الصوت الفعلي بدقة"
   ]
 }
