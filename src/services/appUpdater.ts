@@ -14,13 +14,14 @@ const EXISTING_USER_KEYS = [
   'mushaf_morning_quran_v2',
 ];
 
-export type UpdateDownloadMode = 'patch' | 'apk';
+export type UpdateDownloadMode = 'delta' | 'patch' | 'apk';
 
 export interface InstalledVersionInfo {
   versionCode: number;
   versionName: string;
   nativeVersionCode: number;
   supportsPatch: boolean;
+  supportsDelta?: boolean;
   updateVersionUrl?: string;
   githubRepo?: string;
 }
@@ -31,8 +32,11 @@ export interface RemoteUpdateInfo {
   updateMode: UpdateDownloadMode;
   apkUrl: string;
   patchUrl?: string;
+  deltaUrl?: string;
+  vendorAsset?: string;
   apkSizeBytes?: number;
   patchSizeBytes?: number;
+  deltaSizeBytes?: number;
   minNativeVersionCode?: number;
   notes: string[];
   tagName: string;
@@ -73,9 +77,11 @@ interface NativeAppUpdaterPlugin {
     versionName: string;
     nativeVersionCode?: number;
     supportsPatch?: boolean;
+    supportsDelta?: boolean;
     updateVersionUrl?: string;
     githubRepo?: string;
   }>;
+  hasLocalAsset?: (opts: { path: string }) => Promise<{ exists: boolean }>;
   getDownloadStatus?: () => Promise<NativeDownloadStateEvent>;
   checkLatestRelease?: () => Promise<{
     found: boolean;
@@ -87,8 +93,11 @@ interface NativeAppUpdaterPlugin {
     versionName?: string;
     apkUrl?: string;
     patchUrl?: string;
+    deltaUrl?: string;
+    vendorAsset?: string;
     apkSizeBytes?: number;
     patchSizeBytes?: number;
+    deltaSizeBytes?: number;
     changelog?: string[];
     tagName?: string;
   }>;
@@ -143,6 +152,7 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
     versionName: String(appVersion.versionName || '1.0.0'),
     nativeVersionCode: fallbackCode,
     supportsPatch: false,
+    supportsDelta: false,
     updateVersionUrl: `https://raw.githubusercontent.com/${fallbackRepo}/main/version.json`,
     githubRepo: fallbackRepo,
   };
@@ -161,6 +171,7 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
         versionName: name,
         nativeVersionCode: Number.isFinite(nativeCode) && nativeCode > 0 ? nativeCode : code,
         supportsPatch: Boolean(info?.supportsPatch),
+        supportsDelta: Boolean(info?.supportsDelta),
         updateVersionUrl:
           typeof info?.updateVersionUrl === 'string' && info.updateVersionUrl.trim()
             ? info.updateVersionUrl.trim()
@@ -198,22 +209,40 @@ function parseTagVersion(tagName: unknown): { versionName: string; versionCode: 
   return { versionName, versionCode };
 }
 
-function resolveUpdateMode(
+async function resolveUpdateMode(
   installed: InstalledVersionInfo,
+  deltaUrl: string | undefined,
+  vendorAsset: string | undefined,
   patchUrl: string | undefined,
   minNativeVersionCode: number,
   explicitMode?: string,
-): UpdateDownloadMode {
-  if (
-    installed.supportsPatch &&
-    patchUrl &&
-    patchUrl.startsWith('https://') &&
-    installed.nativeVersionCode >= minNativeVersionCode &&
-    explicitMode !== 'apk'
-  ) {
-    return 'patch';
+): Promise<UpdateDownloadMode> {
+  if (installed.nativeVersionCode >= minNativeVersionCode && explicitMode !== 'apk') {
+    if (
+      installed.supportsDelta &&
+      deltaUrl &&
+      deltaUrl.startsWith('https://') &&
+      vendorAsset &&
+      (explicitMode === 'delta' || (await hasLocalVendorAsset(vendorAsset)))
+    ) {
+      return 'delta';
+    }
+    if (installed.supportsPatch && patchUrl && patchUrl.startsWith('https://')) {
+      return 'patch';
+    }
   }
   return 'apk';
+}
+
+async function hasLocalVendorAsset(relPath: string): Promise<boolean> {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.hasLocalAsset !== 'function') return false;
+  try {
+    const res = await plugin.hasLocalAsset({ path: relPath });
+    return Boolean(res?.exists);
+  } catch {
+    return false;
+  }
 }
 
 async function checkLatestReleaseViaNative(
@@ -230,15 +259,20 @@ async function checkLatestReleaseViaNative(
       ? res.changelog.map((n) => String(n).trim()).filter(Boolean)
       : [];
     const patchUrl = typeof res.patchUrl === 'string' && res.patchUrl.startsWith('https://') ? res.patchUrl : undefined;
+    const deltaUrl = typeof res.deltaUrl === 'string' && res.deltaUrl.startsWith('https://') ? res.deltaUrl : undefined;
+    const vendorAsset = typeof res.vendorAsset === 'string' && res.vendorAsset.trim() ? res.vendorAsset.trim() : undefined;
     const minNative = Number(res.minNativeVersionCode) || vCode;
     return {
       versionCode: vCode,
       versionName: res.versionName,
-      updateMode: resolveUpdateMode(installed, patchUrl, minNative, res.updateMode),
+      updateMode: await resolveUpdateMode(installed, deltaUrl, vendorAsset, patchUrl, minNative, res.updateMode),
       apkUrl: res.apkUrl,
       patchUrl,
+      deltaUrl,
+      vendorAsset,
       apkSizeBytes: Number(res.apkSizeBytes) > 0 ? Number(res.apkSizeBytes) : undefined,
       patchSizeBytes: Number(res.patchSizeBytes) > 0 ? Number(res.patchSizeBytes) : undefined,
+      deltaSizeBytes: Number(res.deltaSizeBytes) > 0 ? Number(res.deltaSizeBytes) : undefined,
       minNativeVersionCode: minNative,
       notes,
       tagName: res.tagName ?? `v${res.versionName}+${vCode}`,
@@ -287,10 +321,13 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
         latest_version_code?: number;
         latest_version_name?: string;
         min_native_version_code?: number;
+        vendor_asset?: string;
         download_url?: string;
         patch_url?: string;
+        delta_url?: string;
         apk_size_bytes?: number;
         patch_size_bytes?: number;
+        delta_size_bytes?: number;
         changelog?: string[] | string;
       };
       const vCode = Number(json?.latest_version_code);
@@ -299,6 +336,14 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
       const patchUrl =
         typeof json?.patch_url === 'string' && json.patch_url.trim().startsWith('https://')
           ? json.patch_url.trim()
+          : undefined;
+      const deltaUrl =
+        typeof json?.delta_url === 'string' && json.delta_url.trim().startsWith('https://')
+          ? json.delta_url.trim()
+          : undefined;
+      const vendorAsset =
+        typeof json?.vendor_asset === 'string' && json.vendor_asset.trim()
+          ? json.vendor_asset.trim()
           : undefined;
       const minNative = Number(json?.min_native_version_code) || vCode;
 
@@ -309,11 +354,14 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
         return {
           versionCode: vCode,
           versionName: vName,
-          updateMode: resolveUpdateMode(installed, patchUrl, minNative),
+          updateMode: await resolveUpdateMode(installed, deltaUrl, vendorAsset, patchUrl, minNative),
           apkUrl,
           patchUrl,
+          deltaUrl,
+          vendorAsset,
           apkSizeBytes: Number(json.apk_size_bytes) > 0 ? Number(json.apk_size_bytes) : undefined,
           patchSizeBytes: Number(json.patch_size_bytes) > 0 ? Number(json.patch_size_bytes) : undefined,
+          deltaSizeBytes: Number(json.delta_size_bytes) > 0 ? Number(json.delta_size_bytes) : undefined,
           minNativeVersionCode: minNative,
           notes,
           tagName: `v${vName}+${vCode}`,
@@ -482,12 +530,14 @@ export async function downloadAndInstallUpdate(
     throw new Error('التحديث الداخلي متاح داخل تطبيق أندرويد المثبت فقط.');
   }
   savePendingUpdateNotes(update);
-  const usePatch = update.updateMode === 'patch' && Boolean(update.patchUrl);
-  const targetUrl = usePatch ? update.patchUrl! : update.apkUrl;
+  const useDelta = update.updateMode === 'delta' && Boolean(update.deltaUrl);
+  const usePatch = !useDelta && update.updateMode === 'patch' && Boolean(update.patchUrl);
+  const mode: UpdateDownloadMode = useDelta ? 'delta' : usePatch ? 'patch' : 'apk';
+  const targetUrl = useDelta ? update.deltaUrl! : usePatch ? update.patchUrl! : update.apkUrl;
 
   const res = await plugin.downloadAndInstall({
     url: targetUrl,
-    mode: usePatch ? 'patch' : 'apk',
+    mode,
     versionCode: update.versionCode,
     versionName: update.versionName,
   });

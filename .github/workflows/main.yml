@@ -247,21 +247,34 @@ jobs:
           REPO_NAME="${REPO_SLUG#*/}"
           APK_NAME="${REPO_NAME}-v${VERSION_NAME}.apk"
           PATCH_NAME="${REPO_NAME}-patch-v${VERSION_NAME}.zip"
+          DELTA_NAME="${REPO_NAME}-delta-v${VERSION_NAME}.zip"
           DOWNLOAD_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${APK_NAME}"
           PATCH_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${PATCH_NAME}"
+          DELTA_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${DELTA_NAME}"
 
           RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
           RELEASE_PATCH="$RUNNER_TEMP/${PATCH_NAME}"
+          RELEASE_DELTA="$RUNNER_TEMP/${DELTA_NAME}"
           VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
           cp "$RAW_APK" "$RELEASE_APK"
 
-          # Build lightweight differential web patch (~200 KB) excluding unchanged bundled Quran/Tafsir JSON & fonts
+          VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1)"
+          VENDOR_ASSET=""
+          if [ -n "$VENDOR_FILE" ]; then
+            VENDOR_ASSET="${VENDOR_FILE#dist/}"
+          fi
+
+          # Build full light patch (~190 KB, excludes bundled data/ & fonts/)
           RELEASE_PATCH="$RELEASE_PATCH" python3 -c 'import os, zipfile; dist_dir="dist"; out_zip=os.environ["RELEASE_PATCH"]; skip=("data/","fonts/","assets/aistudio/"); zf=zipfile.ZipFile(out_zip,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=9); [zf.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/")) for r,_,fs in os.walk(dist_dir) for f in fs if not any(os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/").startswith(p) for p in skip)]; zf.close()'
+
+          # Build ultra-light change-only delta (~55 KB, also excludes stable vendor-*.js and static root icons)
+          RELEASE_DELTA="$RELEASE_DELTA" python3 -c 'import os, zipfile; dist_dir="dist"; out_zip=os.environ["RELEASE_DELTA"]; skip=("data/","fonts/","assets/aistudio/","assets/vendor-"); skip_exact=("icon.svg","redfox-gold.png"); zf=zipfile.ZipFile(out_zip,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=9); [zf.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/")) for r,_,fs in os.walk(dist_dir) for f in fs if (lambda rel: rel not in skip_exact and not any(rel.startswith(p) for p in skip))(os.path.relpath(os.path.join(r,f), dist_dir).replace(os.sep,"/"))]; zf.close()'
 
           APK_SIZE_BYTES="$(wc -c < "$RELEASE_APK" | tr -d ' ')"
           PATCH_SIZE_BYTES="$(wc -c < "$RELEASE_PATCH" | tr -d ' ')"
+          DELTA_SIZE_BYTES="$(wc -c < "$RELEASE_DELTA" | tr -d ' ')"
 
-          DOWNLOAD_URL="$DOWNLOAD_URL" PATCH_URL="$PATCH_URL" APK_SIZE_BYTES="$APK_SIZE_BYTES" PATCH_SIZE_BYTES="$PATCH_SIZE_BYTES" node -e "
+          DOWNLOAD_URL="$DOWNLOAD_URL" PATCH_URL="$PATCH_URL" DELTA_URL="$DELTA_URL" VENDOR_ASSET="$VENDOR_ASSET" APK_SIZE_BYTES="$APK_SIZE_BYTES" PATCH_SIZE_BYTES="$PATCH_SIZE_BYTES" DELTA_SIZE_BYTES="$DELTA_SIZE_BYTES" node -e "
             const fs = require('fs');
             const v = require('./app-version.json');
             fs.writeFileSync(process.env.RUNNER_TEMP + '/release-notes.md', (v.notes||[]).map(n=>'- '+n).join('\n'));
@@ -271,10 +284,13 @@ jobs:
               latest_version_code: versionCode,
               latest_version_name: String(v.versionName),
               min_native_version_code: minNative,
+              vendor_asset: process.env.VENDOR_ASSET || undefined,
               download_url: process.env.DOWNLOAD_URL,
               patch_url: process.env.PATCH_URL,
+              delta_url: process.env.DELTA_URL,
               apk_size_bytes: Number(process.env.APK_SIZE_BYTES) || undefined,
               patch_size_bytes: Number(process.env.PATCH_SIZE_BYTES) || undefined,
+              delta_size_bytes: Number(process.env.DELTA_SIZE_BYTES) || undefined,
               changelog: Array.isArray(v.notes) ? v.notes : []
             }, null, 2) + '\n';
             fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
@@ -282,10 +298,10 @@ jobs:
           "
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$VERSION_JSON_ASSET" --clobber
+            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --clobber
             gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
 
           # Auto-commit and push updated version.json back to main (only on branch pushes)

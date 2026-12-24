@@ -494,7 +494,7 @@ export default function App() {
 
   const startUpdateDownload = useCallback(
     async (target: RemoteUpdateInfo) => {
-      if (target.updateMode !== 'patch') {
+      if (target.updateMode !== 'patch' && target.updateMode !== 'delta') {
         const allowed = await canInstallPackages();
         if (!allowed) {
           setUpdatePhase('permission_needed');

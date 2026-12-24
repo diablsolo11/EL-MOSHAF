@@ -127,6 +127,19 @@ if (fs.existsSync(manifestPath)) {
     xml = xml.replace('</application>', `${updaterReceiverBlock}\n    </application>`);
   }
 
+  if (!xml.includes('androidx.media.session.MediaButtonReceiver')) {
+    const mediaBtnBlock = [
+      '        <receiver',
+      '            android:name="androidx.media.session.MediaButtonReceiver"',
+      '            android:exported="true">',
+      '            <intent-filter>',
+      '                <action android:name="android.intent.action.MEDIA_BUTTON" />',
+      '            </intent-filter>',
+      '        </receiver>',
+    ].join('\n');
+    xml = xml.replace('</application>', `${mediaBtnBlock}\n    </application>`);
+  }
+
   if (!xml.includes('androidx.core.content.FileProvider')) {
     const fpBlock = [
       '        <provider',
@@ -424,6 +437,37 @@ const statIconXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_elmoshaf.xml'), statIconXml, 'utf8');
 
+// Crisp monochrome white media control icons for Android MediaStyle lockscreen / shade card
+const mediaIcons = {
+  ic_media_prev:
+    'M6,6 H8 V18 H6 Z M9.5,12 L18,18 V6 Z',
+  ic_media_next:
+    'M16,6 H18 V18 H16 Z M6,18 L14.5,12 L6,6 Z',
+  ic_media_pause:
+    'M6,5 H10 V19 H6 Z M14,5 H18 V19 H14 Z',
+  ic_media_play:
+    'M8,5.14 V19.14 L19,12.14 Z',
+  ic_media_stop:
+    'M6,6 H18 V18 H6 Z',
+};
+for (const [name, pathData] of Object.entries(mediaIcons)) {
+  fs.writeFileSync(
+    path.join(drawableDir, `${name}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="${pathData}" />
+</vector>
+`,
+    'utf8',
+  );
+}
+
 // 6. Sync app version, dynamic GitHub update URLs (BuildConfig), & Release signing via CI secrets
 const gradlePath = 'android/app/build.gradle';
 if (fs.existsSync(gradlePath)) {
@@ -442,6 +486,13 @@ if (fs.existsSync(gradlePath)) {
     gradle = gradle.replace(
       /(android\s*\{)/,
       `$1\n    buildFeatures {\n        buildConfig true\n    }`,
+    );
+  }
+
+  if (!gradle.includes('androidx.media:media:') && /dependencies\s*\{/.test(gradle)) {
+    gradle = gradle.replace(
+      /(dependencies\s*\{)/,
+      `$1\n    implementation 'androidx.media:media:1.7.0'\n    implementation 'androidx.work:work-runtime:2.9.1'`,
     );
   }
 
@@ -494,7 +545,7 @@ if (mainActivityPath) {
   const pkgMatch = java.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
   const pkgName = pkgMatch ? pkgMatch[1] : 'com.redfox.elmoshaf';
 
-  // 7a. Generate MorningQuranService.java (Normal-mode auto / anytime manual foreground streamer with backup CDN, headset safety & API 26+ AudioFocus)
+  // 7a. Generate MorningQuranService.java (Rich MediaSessionCompat / MediaStyle lockscreen & shade player + backup CDN + API 26+ AudioFocus)
   fs.writeFileSync(
     path.join(pkgDir, 'MorningQuranService.java'),
     `package ${pkgName};
@@ -510,6 +561,12 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -523,11 +580,21 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.media.session.MediaButtonReceiver;
 
 public class MorningQuranService extends Service {
     public static final String ACTION_PLAY = "${pkgName}.MORNING_QURAN_PLAY";
     public static final String ACTION_STOP = "${pkgName}.MORNING_QURAN_STOP";
+    public static final String ACTION_PAUSE = "${pkgName}.MORNING_QURAN_PAUSE";
+    public static final String ACTION_RESUME = "${pkgName}.MORNING_QURAN_RESUME";
+    public static final String ACTION_TOGGLE_PAUSE = "${pkgName}.MORNING_QURAN_TOGGLE_PAUSE";
+    public static final String ACTION_NEXT = "${pkgName}.MORNING_QURAN_NEXT";
+    public static final String ACTION_PREV = "${pkgName}.MORNING_QURAN_PREV";
     public static final String EXTRA_RECITER = "reciterId";
     public static final String EXTRA_SURAH = "surahNumber";
     public static final String EXTRA_POSITION_MS = "positionMs";
@@ -537,10 +604,27 @@ public class MorningQuranService extends Service {
     private static final String CHANNEL_ID = "elmoshaf_morning_audio";
     private static final int NOTIF_ID = 4105;
 
+    private static final String[] SURAH_NAMES = new String[] {
+        "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس",
+        "هود", "يوسف", "الرعد", "إبراهيم", "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه",
+        "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص", "العنكبوت", "الروم",
+        "لقمان", "السجدة", "الأحزاب", "سبأ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر",
+        "فصلت", "الشورى", "الزخرف", "الدخان", "الجاثية", "الأحقاف", "محمد", "الفتح", "الحجرات", "ق",
+        "الذاريات", "الطور", "النجم", "القمر", "الرحمن", "الواقعة", "الحديد", "المجادلة", "الحشر", "الممتحنة",
+        "الصف", "الجمعة", "المنافقون", "التغابن", "الطلاق", "التحريم", "الملك", "القلم", "الحاقة", "المعارج",
+        "نوح", "الجن", "المزمل", "المدثر", "القيامة", "الإنسان", "المرسلات", "النبأ", "النازعات", "عبس",
+        "التكوير", "الانفطار", "المطففين", "الانشقاق", "البروج", "الطارق", "الأعلى", "الغاشية", "الفجر", "البلد",
+        "الشمس", "الليل", "الضحى", "الشرح", "التين", "العلق", "القدر", "البينة", "الزلزلة", "العاديات",
+        "القارعة", "التكاثر", "العصر", "الهمزة", "الفيل", "قريش", "الماعون", "الكوثر", "الكافرون", "النصر",
+        "المسد", "الإخلاص", "الفلق", "الناس"
+    };
+
     private static volatile boolean playing = false;
+    private static volatile boolean paused = false;
     private static volatile boolean buffering = false;
     private static volatile int activeSurah = 1;
     private static volatile int activePositionMs = 0;
+    private static volatile int activeDurationMs = 0;
     private static volatile long activeEndsAtMs = 0L;
     private static volatile String activeReciter = "ar.yasserdosari";
     private static volatile boolean ignoreRingerMode = false;
@@ -549,6 +633,8 @@ public class MorningQuranService extends Service {
     private MediaPlayer player;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
+    private MediaSessionCompat mediaSession;
+    private Bitmap cachedArtwork;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int pendingSeekMs = 0;
     private int streamAttempt = 0;
@@ -581,7 +667,8 @@ public class MorningQuranService extends Service {
             }
             if (player != null && playing) {
                 saveProgressNow();
-                handler.postDelayed(this, 5000L);
+                updateMediaSessionState();
+                handler.postDelayed(this, 4000L);
             }
         }
     };
@@ -591,8 +678,7 @@ public class MorningQuranService extends Service {
         public void onReceive(Context context, Intent intent) {
             String action = intent != null ? intent.getAction() : null;
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(action)) {
-                saveProgressNow();
-                stopPlaybackAndService();
+                pausePlayback();
                 return;
             }
             if (!ignoreRingerMode && !isNormalRingerMode(context)) {
@@ -607,13 +693,10 @@ public class MorningQuranService extends Service {
             saveProgressNow();
             stopPlaybackAndService();
         } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null && player.isPlaying()) {
-            saveProgressNow();
-            player.pause();
-            playing = false;
-        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN && player != null && !player.isPlaying()) {
+            pausePlayback();
+        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN && player != null && !player.isPlaying() && paused) {
             if (ignoreRingerMode || isNormalRingerMode(this)) {
-                player.start();
-                playing = true;
+                resumePlayback();
             } else {
                 saveProgressNow();
                 stopPlaybackAndService();
@@ -643,6 +726,35 @@ public class MorningQuranService extends Service {
 
     public static String getCurrentReciter() {
         return activeReciter;
+    }
+
+    private static String getSurahNameAr(int surahNum) {
+        int idx = Math.max(1, Math.min(SURAH_NAMES.length, surahNum)) - 1;
+        return SURAH_NAMES[idx];
+    }
+
+    private static String getReciterLabelAr(String reciterId) {
+        if ("ar.mahermuaiqly".equals(reciterId)) return "ماهر المعيقلي";
+        if ("ar.sudais".equals(reciterId)) return "عبد الرحمن السديس";
+        return "ياسر الدوسري";
+    }
+
+    public static void dispatchControlAction(Context ctx, String action) {
+        MorningQuranService inst = activeInstance;
+        if (inst != null) {
+            inst.handler.post(() -> inst.handleControlAction(action));
+            return;
+        }
+        Intent svc = new Intent(ctx, MorningQuranService.class);
+        svc.setAction(action);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(svc);
+            } else {
+                ctx.startService(svc);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     public static String getRingerBlockReason(Context ctx) {
@@ -704,6 +816,7 @@ public class MorningQuranService extends Service {
         activeInstance = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         ensureChannel();
+        initMediaSession();
         IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
         filter.addAction("android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION");
         filter.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -718,6 +831,221 @@ public class MorningQuranService extends Service {
         ringerReceiverRegistered = true;
     }
 
+    private void initMediaSession() {
+        mediaSession = new MediaSessionCompat(this, "ElMoshafQuranSession");
+        mediaSession.setCallback(new MediaSessionCompat.Callback() {
+            @Override
+            public void onPlay() {
+                resumePlayback();
+            }
+
+            @Override
+            public void onPause() {
+                pausePlayback();
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                int target = (int) Math.max(0L, pos);
+                activePositionMs = target;
+                if (player != null) {
+                    try {
+                        player.seekTo(target);
+                    } catch (Exception ignored) {
+                    }
+                }
+                persistResume(MorningQuranService.this, activeSurah, activePositionMs);
+                updateMediaSessionState();
+            }
+
+            @Override
+            public void onStop() {
+                saveProgressNow();
+                stopPlaybackAndService();
+            }
+        });
+        mediaSession.setActive(true);
+    }
+
+    private Bitmap getMushafArtworkBitmap() {
+        if (cachedArtwork != null && !cachedArtwork.isRecycled()) {
+            return cachedArtwork;
+        }
+        try {
+            int size = 512;
+            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bmp);
+
+            Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bgPaint.setShader(new LinearGradient(
+                0f, 0f, size, size,
+                0xFF0E533E, 0xFF041D15,
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawRect(0f, 0f, size, size, bgPaint);
+
+            Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(4f);
+            ringPaint.setColor(0x55D9B974);
+            canvas.drawCircle(size / 2f, size / 2f, 196f, ringPaint);
+
+            int iconId = getResources().getIdentifier("ic_splash_mushaf", "drawable", getPackageName());
+            if (iconId == 0) iconId = getApplicationInfo().icon;
+            Drawable d = ContextCompat.getDrawable(this, iconId);
+            if (d != null) {
+                int pad = 76;
+                d.setBounds(pad, pad, size - pad, size - pad);
+                d.draw(canvas);
+            }
+            cachedArtwork = bmp;
+            return bmp;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void updateMediaSessionMetadata() {
+        if (mediaSession == null) return;
+        String surahTitle = "سورة " + getSurahNameAr(activeSurah);
+        String artist = "الشيخ " + getReciterLabelAr(activeReciter);
+        MediaMetadataCompat.Builder mb = new MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, surahTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "المصحف الشريف")
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, surahTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, artist)
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, activeDurationMs > 0 ? activeDurationMs : -1L);
+        Bitmap art = getMushafArtworkBitmap();
+        if (art != null) {
+            mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art);
+            mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art);
+        }
+        mediaSession.setMetadata(mb.build());
+    }
+
+    private void updateMediaSessionState() {
+        if (mediaSession == null) return;
+        int state;
+        float speed;
+        if (buffering) {
+            state = PlaybackStateCompat.STATE_BUFFERING;
+            speed = 0f;
+        } else if (playing && !paused) {
+            state = PlaybackStateCompat.STATE_PLAYING;
+            speed = 1f;
+        } else if (paused) {
+            state = PlaybackStateCompat.STATE_PAUSED;
+            speed = 0f;
+        } else {
+            state = PlaybackStateCompat.STATE_STOPPED;
+            speed = 0f;
+        }
+
+        int pos = activePositionMs;
+        if (player != null) {
+            try {
+                int cur = player.getCurrentPosition();
+                if (cur >= 0) pos = cur;
+            } catch (Exception ignored) {
+            }
+        }
+
+        long actions = PlaybackStateCompat.ACTION_PLAY
+            | PlaybackStateCompat.ACTION_PAUSE
+            | PlaybackStateCompat.ACTION_PLAY_PAUSE
+            | PlaybackStateCompat.ACTION_STOP
+            | PlaybackStateCompat.ACTION_SEEK_TO;
+
+        PlaybackStateCompat ps = new PlaybackStateCompat.Builder()
+            .setActions(actions)
+            .setState(state, pos, speed)
+            .build();
+        mediaSession.setPlaybackState(ps);
+    }
+
+    private void refreshNotification() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_ID, buildNotification());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void handleControlAction(String action) {
+        if (ACTION_STOP.equals(action)) {
+            saveProgressNow();
+            stopPlaybackAndService();
+        } else if (ACTION_PAUSE.equals(action)) {
+            pausePlayback();
+        } else if (ACTION_RESUME.equals(action)) {
+            resumePlayback();
+        } else if (ACTION_TOGGLE_PAUSE.equals(action)) {
+            if (paused || !playing) resumePlayback();
+            else pausePlayback();
+        } else if (ACTION_NEXT.equals(action)) {
+            skipToSurah(activeSurah >= 114 ? 1 : activeSurah + 1);
+        } else if (ACTION_PREV.equals(action)) {
+            skipToSurah(activeSurah <= 1 ? 114 : activeSurah - 1);
+        }
+    }
+
+    private void pausePlayback() {
+        if (player != null) {
+            try {
+                if (player.isPlaying()) player.pause();
+            } catch (Exception ignored) {
+            }
+        }
+        handler.removeCallbacks(progressTickRunnable);
+        paused = true;
+        playing = false;
+        buffering = false;
+        saveProgressNow();
+        updateMediaSessionState();
+        refreshNotification();
+    }
+
+    private void resumePlayback() {
+        if (!isNetworkAvailable(this) || (!ignoreRingerMode && !isNormalRingerMode(this))) {
+            stopPlaybackAndService();
+            return;
+        }
+        if (player != null && paused) {
+            try {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build();
+                requestAudioFocusCompat(attrs);
+                player.start();
+                paused = false;
+                playing = true;
+                buffering = false;
+                updateMediaSessionState();
+                refreshNotification();
+                handler.removeCallbacks(progressTickRunnable);
+                handler.postDelayed(progressTickRunnable, 4000L);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        paused = false;
+        beginStreaming(activeReciter, activeSurah, activePositionMs, false);
+    }
+
+    private void skipToSurah(int targetSurah) {
+        int safe = Math.max(1, Math.min(114, targetSurah));
+        paused = false;
+        activeDurationMs = 0;
+        persistResume(this, safe, 0);
+        if (isNetworkAvailable(this) && (ignoreRingerMode || isNormalRingerMode(this))) {
+            beginStreaming(activeReciter, safe, 0, false);
+        } else {
+            stopPlaybackAndService();
+        }
+    }
+
     public static void snapshotProgressNow(Context ctx) {
         MorningQuranService inst = activeInstance;
         if (inst != null) {
@@ -729,10 +1057,22 @@ public class MorningQuranService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            saveProgressNow();
-            stopPlaybackAndService();
-            return START_NOT_STICKY;
+        if (intent != null) {
+            if (Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction()) && mediaSession != null) {
+                MediaButtonReceiver.handleIntent(mediaSession, intent);
+                return START_NOT_STICKY;
+            }
+            String act = intent.getAction();
+            if (ACTION_STOP.equals(act)
+                || ACTION_PAUSE.equals(act)
+                || ACTION_RESUME.equals(act)
+                || ACTION_TOGGLE_PAUSE.equals(act)
+                || ACTION_NEXT.equals(act)
+                || ACTION_PREV.equals(act)) {
+                startInForeground(buildNotification());
+                handleControlAction(act);
+                return START_NOT_STICKY;
+            }
         }
 
         SharedPreferences sp = getSharedPreferences(MorningQuranReceiver.PREFS, Context.MODE_PRIVATE);
@@ -761,6 +1101,12 @@ public class MorningQuranService extends Service {
             ignoreRingerMode = false;
         }
 
+        paused = false;
+        activeDurationMs = 0;
+        activePositionMs = seekMs;
+        updateMediaSessionMetadata();
+        updateMediaSessionState();
+
         // Always satisfy startForeground before any early stop on Android 8+
         startInForeground(buildNotification());
 
@@ -769,7 +1115,6 @@ public class MorningQuranService extends Service {
             return START_NOT_STICKY;
         }
 
-        activePositionMs = seekMs;
         scheduleSessionTimer(durationMin);
         beginStreaming(activeReciter, activeSurah, seekMs, false);
         return START_NOT_STICKY;
@@ -799,10 +1144,12 @@ public class MorningQuranService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ID,
-                "تلاوة الصباح بالإنترنت",
+                "مشغل التلاوة بالإنترنت",
                 NotificationManager.IMPORTANCE_LOW
             );
-            ch.setDescription("تشغيل التلاوة الصباحية اختيارياً عبر الإنترنت");
+            ch.setDescription("عرض مشغل التلاوة الصوتية وأزرار التحكم في الخلفية");
+            ch.setShowBadge(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }
@@ -816,8 +1163,25 @@ public class MorningQuranService extends Service {
         }
     }
 
+    private PendingIntent makeActionPendingIntent(String action, int reqCode) {
+        Intent i = new Intent(this, MorningQuranReceiver.class);
+        i.setAction(action);
+        return PendingIntent.getBroadcast(
+            this,
+            reqCode,
+            i,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+
+    private int resolveDrawable(String name, int fallback) {
+        int res = getResources().getIdentifier(name, "drawable", getPackageName());
+        return res != 0 ? res : fallback;
+    }
+
     private Notification buildNotification() {
-        String reciterLabel = "ar.mahermuaiqly".equals(activeReciter) ? "ماهر المعيقلي" : ("ar.sudais".equals(activeReciter) ? "عبد الرحمن السديس" : "ياسر الدوسري");
+        String reciterLabel = getReciterLabelAr(activeReciter);
+        String surahTitle = "سورة " + getSurahNameAr(activeSurah);
 
         Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (openIntent == null) openIntent = new Intent(this, MainActivity.class);
@@ -829,26 +1193,42 @@ public class MorningQuranService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        Intent stopIntent = new Intent(this, MorningQuranReceiver.class);
-        stopIntent.setAction(ACTION_STOP);
-        PendingIntent stopPi = PendingIntent.getBroadcast(
-            this,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        PendingIntent togglePi = makeActionPendingIntent(paused || !playing ? ACTION_RESUME : ACTION_PAUSE, 12);
+        PendingIntent stopPi = makeActionPendingIntent(ACTION_STOP, 14);
 
-        int iconRes = getResources().getIdentifier("ic_stat_elmoshaf", "drawable", getPackageName());
-        if (iconRes == 0) iconRes = getApplicationInfo().icon;
+        int statIcon = resolveDrawable("ic_stat_elmoshaf", getApplicationInfo().icon);
+        int toggleIcon = paused || !playing
+            ? resolveDrawable("ic_media_play", android.R.drawable.ic_media_play)
+            : resolveDrawable("ic_media_pause", android.R.drawable.ic_media_pause);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(iconRes)
-            .setContentTitle("تلاوة الصباح · " + reciterLabel)
-            .setContentText("السورة رقم " + activeSurah)
-            .setOngoing(true)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(statIcon)
+            .setLargeIcon(getMushafArtworkBitmap())
+            .setContentTitle(surahTitle)
+            .setContentText("الشيخ " + reciterLabel)
+            .setSubText("المصحف الشريف")
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColor(0xFF093B2C)
+            .setColorized(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setOngoing(playing && !paused)
             .setContentIntent(contentPi)
-            .addAction(0, "إيقاف", stopPi)
-            .build();
+            .setDeleteIntent(stopPi)
+            .addAction(toggleIcon, paused || !playing ? "تشغيل" : "إيقاف", togglePi);
+
+        if (mediaSession != null) {
+            builder.setStyle(
+                new androidx.media.app.NotificationCompat.MediaStyle()
+                    .setMediaSession(mediaSession.getSessionToken())
+                    .setShowActionsInCompactView(0)
+                    .setShowCancelButton(true)
+                    .setCancelButtonIntent(stopPi)
+            );
+        }
+
+        return builder.build();
     }
 
     private String buildStreamUrl(String reciter, int surah, boolean useBackupMirror) {
@@ -900,8 +1280,16 @@ public class MorningQuranService extends Service {
         handler.removeCallbacks(prepareTimeoutRunnable);
         buffering = true;
         playing = false;
+        paused = false;
+        activeSurah = surah;
+        activePositionMs = Math.max(0, seekMs);
+        activeDurationMs = 0;
         streamAttempt = isRetry ? 1 : 0;
-        pendingSeekMs = Math.max(0, seekMs);
+        pendingSeekMs = activePositionMs;
+
+        updateMediaSessionMetadata();
+        updateMediaSessionState();
+        refreshNotification();
 
         if ((!ignoreRingerMode && !isNormalRingerMode(this)) || !isNetworkAvailable(this)) {
             stopPlaybackAndService();
@@ -927,16 +1315,21 @@ public class MorningQuranService extends Service {
                     stopPlaybackAndService();
                     return;
                 }
-                if (pendingSeekMs > 1500 && mp.getDuration() > pendingSeekMs + 1000) {
+                int dur = mp.getDuration();
+                activeDurationMs = Math.max(0, dur);
+                if (pendingSeekMs > 1500 && dur > pendingSeekMs + 1000) {
                     mp.seekTo(pendingSeekMs);
+                    activePositionMs = pendingSeekMs;
                 }
                 pendingSeekMs = 0;
                 buffering = false;
+                paused = false;
                 playing = true;
                 mp.start();
-                handler.postDelayed(progressTickRunnable, 5000L);
-                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) nm.notify(NOTIF_ID, buildNotification());
+                updateMediaSessionMetadata();
+                updateMediaSessionState();
+                refreshNotification();
+                handler.postDelayed(progressTickRunnable, 4000L);
             });
             player.setOnCompletionListener(mp -> {
                 handler.removeCallbacks(prepareTimeoutRunnable);
@@ -988,10 +1381,12 @@ public class MorningQuranService extends Service {
         handler.removeCallbacks(progressTickRunnable);
         handler.removeCallbacks(prepareTimeoutRunnable);
         playing = false;
+        paused = false;
         buffering = false;
         activeEndsAtMs = 0L;
         releasePlayer();
         abandonAudioFocusCompat();
+        updateMediaSessionState();
         stopForeground(true);
         stopSelf();
     }
@@ -1013,10 +1408,19 @@ public class MorningQuranService extends Service {
             ringerReceiverRegistered = false;
         }
         playing = false;
+        paused = false;
         buffering = false;
         activeEndsAtMs = 0L;
         releasePlayer();
         abandonAudioFocusCompat();
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Exception ignored) {
+            }
+            mediaSession = null;
+        }
         super.onDestroy();
     }
 }
@@ -1024,7 +1428,7 @@ public class MorningQuranService extends Service {
     'utf8',
   );
 
-  // 7b. Generate MorningQuranReceiver.java (Daily morning AlarmManager, silent-mode check & boot reschedule)
+  // 7b. Generate MorningQuranReceiver.java (Daily morning AlarmManager, media action routing, boot reschedule + WorkManager schedule)
   fs.writeFileSync(
     path.join(pkgDir, 'MorningQuranReceiver.java'),
     `package ${pkgName};
@@ -1046,14 +1450,13 @@ public class MorningQuranReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent != null ? intent.getAction() : null;
-        if (MorningQuranService.ACTION_STOP.equals(action)) {
-            Intent stopSvc = new Intent(context, MorningQuranService.class);
-            stopSvc.setAction(MorningQuranService.ACTION_STOP);
-            try {
-                context.startService(stopSvc);
-            } catch (Exception ignored) {
-                context.stopService(new Intent(context, MorningQuranService.class));
-            }
+        if (MorningQuranService.ACTION_STOP.equals(action)
+            || MorningQuranService.ACTION_PAUSE.equals(action)
+            || MorningQuranService.ACTION_RESUME.equals(action)
+            || MorningQuranService.ACTION_TOGGLE_PAUSE.equals(action)
+            || MorningQuranService.ACTION_NEXT.equals(action)
+            || MorningQuranService.ACTION_PREV.equals(action)) {
+            MorningQuranService.dispatchControlAction(context, action);
             return;
         }
 
@@ -1075,6 +1478,7 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             if (enabled) {
                 scheduleNext(context, hour, minute);
             }
+            UpdateCheckWorker.schedule(context.getApplicationContext());
             return;
         }
 
@@ -1344,7 +1748,7 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
     'utf8',
   );
 
-  // 7d-2. Generate UpdateDownloadService.java (Background Foreground Service with persistent notification progress bar & differential OTA web-patch support)
+  // 7d-2. Generate UpdateDownloadService.java (Background Foreground Service with heads-up popup on leave + minimal delta & patch OTA installer)
   fs.writeFileSync(
     path.join(pkgDir, 'UpdateDownloadService.java'),
     `package ${pkgName};
@@ -1385,7 +1789,7 @@ public class UpdateDownloadService extends Service {
     public static final String EXTRA_VERSION_NAME = "versionName";
     public static final String OTA_PREFS = "elmoshaf_ota_prefs";
 
-    private static final String CHANNEL_ID = "elmoshaf_app_update";
+    private static final String CHANNEL_ID = "elmoshaf_app_update_v2";
     private static final int NOTIF_ID = 4208;
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
 
@@ -1395,6 +1799,7 @@ public class UpdateDownloadService extends Service {
     }
 
     private static volatile Listener activeListener = null;
+    private static volatile UpdateDownloadService activeInstance = null;
     private static volatile String currentStatus = "idle"; // idle | downloading | installing | patch_ready | error
     private static volatile String currentMode = "apk";
     private static volatile long currentVersionCode = 0L;
@@ -1405,6 +1810,7 @@ public class UpdateDownloadService extends Service {
     private static volatile String currentOtaPath = "";
     private static volatile String currentError = "";
     private static volatile boolean downloadRunning = false;
+    private static volatile boolean headsUpSentThisLeave = false;
 
     public static void setListener(Listener listener) {
         activeListener = listener;
@@ -1420,6 +1826,30 @@ public class UpdateDownloadService extends Service {
     public static String getCurrentOtaPath() { return currentOtaPath; }
     public static String getCurrentError() { return currentError; }
 
+    public static boolean isDownloadActive() {
+        return downloadRunning || "downloading".equals(currentStatus);
+    }
+
+    public static void resetBackgroundAlertFlag() {
+        headsUpSentThisLeave = false;
+    }
+
+    public static void promoteHeadsUpPopup(Context ctx) {
+        if (!isDownloadActive() || headsUpSentThisLeave || ctx == null) return;
+        headsUpSentThisLeave = true;
+        UpdateDownloadService inst = activeInstance;
+        try {
+            ensureChannelStatic(ctx);
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Notification notif = inst != null
+                ? inst.buildProgressNotification(currentProgress, currentDownloadedBytes, currentTotalBytes, true)
+                : buildStaticProgressNotification(ctx, currentProgress, currentDownloadedBytes, currentTotalBytes, true);
+            nm.notify(NOTIF_ID, notif);
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -1428,7 +1858,14 @@ public class UpdateDownloadService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        ensureChannel();
+        activeInstance = this;
+        ensureChannelStatic(this);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (activeInstance == this) activeInstance = null;
+        super.onDestroy();
     }
 
     @Override
@@ -1440,7 +1877,7 @@ public class UpdateDownloadService extends Service {
 
         String url = intent.getStringExtra(EXTRA_URL);
         String mode = intent.getStringExtra(EXTRA_MODE);
-        if (mode == null || mode.isEmpty()) mode = "apk";
+        if (!"patch".equals(mode) && !"delta".equals(mode)) mode = "apk";
         long vCode = intent.getLongExtra(EXTRA_VERSION_CODE, 0L);
         String vName = intent.getStringExtra(EXTRA_VERSION_NAME);
         if (vName == null) vName = "";
@@ -1454,8 +1891,10 @@ public class UpdateDownloadService extends Service {
         currentTotalBytes = 0L;
         currentError = "";
         currentOtaPath = "";
+        headsUpSentThisLeave = false;
 
-        startForegroundCompat(buildProgressNotification(0, 0L, 0L));
+        UpdateCheckWorker.cancelAvailableAlert(this);
+        startForegroundCompat(buildProgressNotification(0, 0L, 0L, false));
 
         if (url == null || !url.startsWith("https://")) {
             failDownload("رابط التحديث غير صالح");
@@ -1477,8 +1916,10 @@ public class UpdateDownloadService extends Service {
 
         DOWNLOAD_EXECUTOR.execute(() -> {
             try {
-                if ("patch".equals(finalMode)) {
-                    runPatchDownloadAndApply(finalUrl, finalVCode, finalVName);
+                if ("delta".equals(finalMode)) {
+                    runOtaDownloadAndApply(finalUrl, finalVCode, finalVName, true);
+                } else if ("patch".equals(finalMode)) {
+                    runOtaDownloadAndApply(finalUrl, finalVCode, finalVName, false);
                 } else {
                     runApkDownloadAndInstall(finalUrl);
                 }
@@ -1486,21 +1927,25 @@ public class UpdateDownloadService extends Service {
                 failDownload("تعذر تحميل التحديث: " + (e.getMessage() != null ? e.getMessage() : "خطأ غير معروف"));
             } finally {
                 downloadRunning = false;
+                headsUpSentThisLeave = false;
             }
         });
 
         return START_NOT_STICKY;
     }
 
-    private void ensureChannel() {
+    private static void ensureChannelStatic(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ID,
-                "تحديثات التطبيق",
-                NotificationManager.IMPORTANCE_LOW
+                "تنزيل التحديثات (إشعار منبثق)",
+                NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("عرض حالة وتقدم تنزيل تحديثات المصحف الشريف");
-            NotificationManager nm = getSystemService(NotificationManager.class);
+            ch.setDescription("عرض نافذة تقدم التحديث عند الخروج من التطبيق");
+            ch.enableVibration(false);
+            ch.setShowBadge(true);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }
     }
@@ -1513,21 +1958,21 @@ public class UpdateDownloadService extends Service {
         }
     }
 
-    private PendingIntent createOpenAppPendingIntent() {
-        Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (openIntent == null) openIntent = new Intent(this, MainActivity.class);
+    private static PendingIntent createOpenAppPendingIntent(Context ctx) {
+        Intent openIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (openIntent == null) openIntent = new Intent(ctx, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(
-            this,
+            ctx,
             201,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
     }
 
-    private int resolveNotifIcon() {
-        int iconRes = getResources().getIdentifier("ic_stat_elmoshaf", "drawable", getPackageName());
-        if (iconRes == 0) iconRes = getApplicationInfo().icon;
+    private static int resolveNotifIcon(Context ctx) {
+        int iconRes = ctx.getResources().getIdentifier("ic_stat_elmoshaf", "drawable", ctx.getPackageName());
+        if (iconRes == 0) iconRes = ctx.getApplicationInfo().icon;
         return iconRes;
     }
 
@@ -1545,23 +1990,33 @@ public class UpdateDownloadService extends Service {
         return formatMb(downloaded) + " / " + formatMb(total) + " MB";
     }
 
-    private Notification buildProgressNotification(int pct, long downloaded, long total) {
+    private Notification buildProgressNotification(int pct, long downloaded, long total, boolean forcePopup) {
+        return buildStaticProgressNotification(this, pct, downloaded, total, forcePopup);
+    }
+
+    private static Notification buildStaticProgressNotification(Context ctx, int pct, long downloaded, long total, boolean forcePopup) {
         String verLabel = currentVersionName.isEmpty() ? "" : (" v" + currentVersionName);
-        String title = "patch".equals(currentMode)
-            ? "جاري تنزيل التحديث الخفيف" + verLabel
-            : "جاري تنزيل تحديث المصحف" + verLabel;
+        String title = "delta".equals(currentMode)
+            ? "جاري تنزيل التغييرات الجديدة فقط" + verLabel
+            : ("patch".equals(currentMode)
+                ? "جاري تنزيل التحديث الخفيف" + verLabel
+                : "جاري تنزيل تحديث المصحف" + verLabel);
         String body = total > 0
             ? (pct + "% · " + formatSizeLabel(downloaded, total))
             : "جاري الاتصال بخادم التحديثات...";
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(resolveNotifIcon())
+        return new NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(resolveNotifIcon(ctx))
             .setContentTitle(title)
             .setContentText(body)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(forcePopup ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
+            .setSilent(!forcePopup)
+            .setOnlyAlertOnce(!forcePopup)
             .setProgress(100, Math.max(0, Math.min(100, pct)), total <= 0)
-            .setContentIntent(createOpenAppPendingIntent())
+            .setContentIntent(createOpenAppPendingIntent(ctx))
             .build();
     }
 
@@ -1574,7 +2029,7 @@ public class UpdateDownloadService extends Service {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
-                nm.notify(NOTIF_ID, buildProgressNotification(pct, downloaded, total));
+                nm.notify(NOTIF_ID, buildProgressNotification(pct, downloaded, total, false));
             }
         } catch (Exception ignored) {
         }
@@ -1602,13 +2057,17 @@ public class UpdateDownloadService extends Service {
 
     private void showFinalNotification(String title, String body, PendingIntent pi) {
         try {
+            ensureChannelStatic(this);
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 Notification done = new NotificationCompat.Builder(this, CHANNEL_ID)
-                    .setSmallIcon(resolveNotifIcon())
+                    .setSmallIcon(resolveNotifIcon(this))
                     .setContentTitle(title)
                     .setContentText(body)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setOngoing(false)
+                    .setOnlyAlertOnce(false)
                     .setAutoCancel(true)
                     .setContentIntent(pi)
                     .build();
@@ -1625,7 +2084,7 @@ public class UpdateDownloadService extends Service {
         showFinalNotification(
             "تعذر إكمال التحديث",
             "اضغط لفتح التطبيق وإعادة المحاولة",
-            createOpenAppPendingIntent()
+            createOpenAppPendingIntent(this)
         );
         notifyState();
         stopSelf();
@@ -1735,7 +2194,7 @@ public class UpdateDownloadService extends Service {
         stopSelf();
     }
 
-    private void runPatchDownloadAndApply(String rawUrl, long targetVersionCode, String targetVersionName) throws Exception {
+    private void runOtaDownloadAndApply(String rawUrl, long targetVersionCode, String targetVersionName, boolean isDelta) throws Exception {
         Context ctx = getApplicationContext();
         File updatesDir = new File(ctx.getCacheDir(), "updates");
         if (!updatesDir.exists()) updatesDir.mkdirs();
@@ -1750,10 +2209,15 @@ public class UpdateDownloadService extends Service {
             throw new IOException("Cannot prepare OTA directory");
         }
 
-        // Preserve unchanged large static directories (Quran JSON, Tafsir JSON, Fonts) locally without re-downloading
+        // Preserve unchanged large static directories (Quran JSON, Tafsir JSON, Fonts, icons)
         copyBundledStaticTree(ctx, stagingDir);
 
-        // Overlay new patch files cleanly
+        // If minimal delta mode, also preserve stable vendor-*.js locally without re-downloading!
+        if (isDelta) {
+            copyPreservedVendorBundles(ctx, stagingDir);
+        }
+
+        // Overlay new delta/patch files cleanly
         unzipSafely(zipTemp, stagingDir);
         if (zipTemp.exists()) zipTemp.delete();
 
@@ -1762,6 +2226,11 @@ public class UpdateDownloadService extends Service {
         if (!indexFile.exists() || !quranFile.exists()) {
             deleteRecursive(stagingDir);
             throw new IOException("Incomplete patch bundle");
+        }
+
+        if (isDelta && !hasAnyVendorJs(new File(stagingDir, "assets"))) {
+            deleteRecursive(stagingDir);
+            throw new IOException("Missing local vendor bundle for delta update");
         }
 
         File finalDir = new File(ctx.getFilesDir(), "ota_v" + targetVersionCode);
@@ -1799,18 +2268,75 @@ public class UpdateDownloadService extends Service {
         String verLabel = targetVersionName.isEmpty() ? "" : (" v" + targetVersionName);
         showFinalNotification(
             "تم تحديث المصحف الشريف" + verLabel,
-            "تم تثبيت التحديث الخفيف بنجاح · اضغط لفتح المصحف",
-            createOpenAppPendingIntent()
+            isDelta
+                ? "تم تنزيل التغييرات الجديدة فقط وتطبيقها بنجاح · اضغط لفتح المصحف"
+                : "تم تثبيت التحديث الخفيف بنجاح · اضغط لفتح المصحف",
+            createOpenAppPendingIntent(ctx)
         );
         notifyState();
         stopSelf();
+    }
+
+    private static boolean hasAnyVendorJs(File assetsDir) {
+        File[] files = assetsDir.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            if (f.isFile() && f.getName().startsWith("vendor-") && f.getName().endsWith(".js")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void copyPreservedVendorBundles(Context ctx, File stagingDir) throws IOException {
+        File stagingAssets = new File(stagingDir, "assets");
+        if (!stagingAssets.exists()) stagingAssets.mkdirs();
+
+        // 1. Copy vendor-*.js from APK bundled public/assets/
+        AssetManager am = ctx.getAssets();
+        String[] bundledAssets = am.list("public/assets");
+        if (bundledAssets != null) {
+            for (String name : bundledAssets) {
+                if (name.startsWith("vendor-") && name.endsWith(".js")) {
+                    copySingleAsset(am, "public/assets/" + name, new File(stagingAssets, name));
+                }
+            }
+        }
+
+        // 2. Also copy vendor-*.js from currently active previous OTA directory (in case vendor changed once)
+        SharedPreferences otaPrefs = ctx.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        int otaNative = otaPrefs.getInt("ota_native_code", -1);
+        String prevOtaPath = otaPrefs.getString("ota_path", "");
+        if (otaNative == BuildConfig.VERSION_CODE && prevOtaPath != null && !prevOtaPath.isEmpty()) {
+            File prevAssets = new File(prevOtaPath, "assets");
+            File[] prevFiles = prevAssets.listFiles();
+            if (prevFiles != null) {
+                for (File f : prevFiles) {
+                    if (f.isFile() && f.getName().startsWith("vendor-") && f.getName().endsWith(".js")) {
+                        copyFile(f, new File(stagingAssets, f.getName()));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void copyFile(File src, File dst) throws IOException {
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try (InputStream in = new BufferedInputStream(new FileInputStream(src));
+             FileOutputStream fos = new FileOutputStream(dst)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
+        }
     }
 
     private static void copyBundledStaticTree(Context ctx, File targetDir) throws IOException {
         AssetManager am = ctx.getAssets();
         copyAssetSubtree(am, "public/data", new File(targetDir, "data"));
         copyAssetSubtree(am, "public/fonts", new File(targetDir, "fonts"));
-        // Copy top-level fallback files if needed (e.g. icons) while skipping assets/ JS chunks & index.html
         String[] topEntries = am.list("public");
         if (topEntries != null) {
             for (String name : topEntries) {
@@ -1899,7 +2425,183 @@ public class UpdateDownloadService extends Service {
     'utf8',
   );
 
-  // 7e. Generate AppUpdaterPlugin.java (Checks version.json + Release fallback + Background UpdateDownloadService + Differential OTA patch)
+  // 7d-3. Generate UpdateCheckWorker.java (Periodic background WorkManager job that notifies user out-of-app when a new update is released)
+  fs.writeFileSync(
+    path.join(pkgDir, 'UpdateCheckWorker.java'),
+    `package ${pkgName};
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+import com.getcapacitor.JSObject;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+
+public class UpdateCheckWorker extends Worker {
+    public static final String ALERT_CHANNEL_ID = "elmoshaf_app_update_alert_v1";
+    private static final int ALERT_NOTIF_ID = 4209;
+    private static final String UNIQUE_WORK_NAME = "ElMoshafUpdateCheckWork";
+
+    public UpdateCheckWorker(@NonNull Context context, @NonNull WorkerParameters params) {
+        super(context, params);
+    }
+
+    public static void schedule(Context ctx) {
+        try {
+            Context appCtx = ctx.getApplicationContext();
+            Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+            PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(
+                UpdateCheckWorker.class,
+                15,
+                TimeUnit.MINUTES
+            )
+                .setConstraints(constraints)
+                .build();
+            WorkManager.getInstance(appCtx).enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                req
+            );
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void cancelAvailableAlert(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(ALERT_NOTIF_ID);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String formatCompactBytes(long bytes) {
+        if (bytes <= 0) return "";
+        if (bytes < 1024L * 1024L) {
+            return Math.max(1L, Math.round(bytes / 1024.0)) + " KB";
+        }
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        Context ctx = getApplicationContext();
+        if (UpdateDownloadService.isDownloadActive()) {
+            return Result.success();
+        }
+        try {
+            long effectiveCode = AppUpdaterPlugin.resolveEffectiveVersion(ctx).versionCode;
+            JSObject found = AppUpdaterPlugin.fetchVersionJson(ctx, BuildConfig.UPDATE_VERSION_URL, effectiveCode);
+            if (found == null || !found.optBoolean("found", false)) {
+                JSObject rel = AppUpdaterPlugin.fetchVersionJson(ctx, BuildConfig.RELEASE_VERSION_URL, effectiveCode);
+                if (rel != null && rel.optBoolean("found", false)) {
+                    found = rel;
+                }
+            }
+            if (found == null || !found.optBoolean("found", false)) {
+                return Result.success();
+            }
+
+            long latestCode = found.optLong("versionCode", 0L);
+            String latestName = found.optString("versionName", "").trim();
+            String mode = found.optString("updateMode", "apk");
+            long expectedBytes = "delta".equals(mode)
+                ? found.optLong("deltaSizeBytes", 0L)
+                : ("patch".equals(mode) ? found.optLong("patchSizeBytes", 0L) : found.optLong("apkSizeBytes", 0L));
+
+            if (latestCode <= effectiveCode || latestName.isEmpty()) {
+                return Result.success();
+            }
+
+            SharedPreferences otaPrefs = ctx.getSharedPreferences(UpdateDownloadService.OTA_PREFS, Context.MODE_PRIVATE);
+            long lastNotified = otaPrefs.getLong("last_notified_update_code", 0L);
+            if (lastNotified >= latestCode) {
+                return Result.success();
+            }
+            otaPrefs.edit().putLong("last_notified_update_code", latestCode).apply();
+
+            showUpdateAvailablePopup(ctx, latestName, mode, expectedBytes);
+        } catch (Exception ignored) {
+        }
+        return Result.success();
+    }
+
+    private static void showUpdateAvailablePopup(Context ctx, String versionName, String mode, long expectedBytes) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "إشعارات توفر تحديث جديد",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            ch.setDescription("تنبيه فوري عند صدور تحديث جديد للمصحف الشريف");
+            ch.enableVibration(true);
+            ch.setShowBadge(true);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(ch);
+        }
+
+        Intent openIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (openIntent == null) openIntent = new Intent(ctx, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(
+            ctx,
+            210,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        int iconRes = ctx.getResources().getIdentifier("ic_stat_elmoshaf", "drawable", ctx.getPackageName());
+        if (iconRes == 0) iconRes = ctx.getApplicationInfo().icon;
+
+        String sizeTxt = formatCompactBytes(expectedBytes);
+        String body = ("delta".equals(mode)
+            ? "يتوفر تحديث سريع للتغييرات الجديدة فقط"
+            : ("patch".equals(mode) ? "يتوفر تحديث خفيف جديد" : "يتوفر إصدار جديد من المصحف الشريف"))
+            + (sizeTxt.isEmpty() ? "" : (" (" + sizeTxt + ")"))
+            + " · اضغط للتحديث الآن";
+
+        Notification notif = new NotificationCompat.Builder(ctx, ALERT_CHANNEL_ID)
+            .setSmallIcon(iconRes)
+            .setContentTitle("تحديث جديد متوفر · المصحف الشريف v" + versionName)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setContentIntent(openPi)
+            .addAction(iconRes, "تحديث الآن", openPi)
+            .build();
+
+        nm.notify(ALERT_NOTIF_ID, notif);
+    }
+}
+`,
+    'utf8',
+  );
+
+  // 7e. Generate AppUpdaterPlugin.java (Checks version.json + Release fallback + Background UpdateDownloadService + Minimal Delta & Patch OTA)
   fs.writeFileSync(
     path.join(pkgDir, 'AppUpdaterPlugin.java'),
     `package ${pkgName};
@@ -1937,12 +2639,12 @@ import org.json.JSONObject;
 public class AppUpdaterPlugin extends Plugin {
     private static final ExecutorService CHECK_EXECUTOR = Executors.newCachedThreadPool();
 
-    private static class EffectiveVersion {
-        long versionCode;
-        String versionName;
+    public static class EffectiveVersion {
+        public long versionCode;
+        public String versionName;
     }
 
-    private EffectiveVersion resolveEffectiveVersion(Context ctx) {
+    public static EffectiveVersion resolveEffectiveVersion(Context ctx) {
         EffectiveVersion ev = new EffectiveVersion();
         ev.versionCode = BuildConfig.VERSION_CODE;
         ev.versionName = BuildConfig.VERSION_NAME;
@@ -1966,6 +2668,26 @@ public class AppUpdaterPlugin extends Plugin {
         } catch (Exception ignored) {
         }
         return ev;
+    }
+
+    private static boolean hasLocalBundleAsset(Context ctx, String relPath) {
+        if (relPath == null || relPath.isEmpty()) return false;
+        String cleanRel = relPath.startsWith("/") ? relPath.substring(1) : relPath;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(UpdateDownloadService.OTA_PREFS, Context.MODE_PRIVATE);
+            int otaNative = sp.getInt("ota_native_code", -1);
+            String otaPath = sp.getString("ota_path", "");
+            if (otaNative == BuildConfig.VERSION_CODE && otaPath != null && !otaPath.isEmpty()) {
+                File f = new File(otaPath, cleanRel);
+                if (f.exists() && f.isFile()) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        try (InputStream is = ctx.getAssets().open("public/" + cleanRel)) {
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void attachServiceListener() {
@@ -2007,19 +2729,43 @@ public class AppUpdaterPlugin extends Plugin {
     public void load() {
         super.load();
         attachServiceListener();
+        UpdateCheckWorker.schedule(getContext().getApplicationContext());
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        UpdateDownloadService.promoteHeadsUpPopup(getContext().getApplicationContext());
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        UpdateDownloadService.resetBackgroundAlertFlag();
+        UpdateCheckWorker.cancelAvailableAlert(getContext().getApplicationContext());
     }
 
     @PluginMethod
     public void getAppInfo(PluginCall call) {
-        EffectiveVersion ev = resolveEffectiveVersion(getContext().getApplicationContext());
+        Context ctx = getContext().getApplicationContext();
+        EffectiveVersion ev = resolveEffectiveVersion(ctx);
         JSObject ret = new JSObject();
         ret.put("versionCode", ev.versionCode);
         ret.put("versionName", ev.versionName);
         ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
         ret.put("nativeVersionName", BuildConfig.VERSION_NAME);
         ret.put("supportsPatch", true);
+        ret.put("supportsDelta", true);
         ret.put("updateVersionUrl", BuildConfig.UPDATE_VERSION_URL);
         ret.put("githubRepo", BuildConfig.GITHUB_REPO);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void hasLocalAsset(PluginCall call) {
+        String relPath = call.getString("path", "");
+        JSObject ret = new JSObject();
+        ret.put("exists", hasLocalBundleAsset(getContext().getApplicationContext(), relPath));
         call.resolve(ret);
     }
 
@@ -2037,7 +2783,7 @@ public class AppUpdaterPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    private JSObject fetchVersionJson(String baseUrl, long effectiveCode) {
+    public static JSObject fetchVersionJson(Context ctx, String baseUrl, long effectiveCode) {
         HttpURLConnection conn = null;
         try {
             String currentUrl = baseUrl + (baseUrl.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
@@ -2085,8 +2831,11 @@ public class AppUpdaterPlugin extends Plugin {
                     String latestName = json.optString("latest_version_name", "").trim();
                     String apkUrl = json.optString("download_url", "").trim();
                     String patchUrl = json.optString("patch_url", "").trim();
+                    String deltaUrl = json.optString("delta_url", "").trim();
+                    String vendorAsset = json.optString("vendor_asset", "").trim();
                     long minNativeCode = json.optLong("min_native_version_code", latestCode);
                     long patchSizeBytes = json.optLong("patch_size_bytes", 0L);
+                    long deltaSizeBytes = json.optLong("delta_size_bytes", 0L);
                     long apkSizeBytes = json.optLong("apk_size_bytes", 0L);
 
                     JSArray changelog = new JSArray();
@@ -2107,18 +2856,28 @@ public class AppUpdaterPlugin extends Plugin {
                     }
 
                     if (latestCode > 0 && !latestName.isEmpty() && apkUrl.startsWith("https://")) {
-                        boolean usePatch = patchUrl.startsWith("https://") && BuildConfig.VERSION_CODE >= minNativeCode;
+                        boolean nativeCompatible = BuildConfig.VERSION_CODE >= minNativeCode;
+                        boolean useDelta = nativeCompatible
+                            && deltaUrl.startsWith("https://")
+                            && !vendorAsset.isEmpty()
+                            && hasLocalBundleAsset(ctx, vendorAsset);
+                        boolean usePatch = !useDelta && nativeCompatible && patchUrl.startsWith("https://");
+                        String updateMode = useDelta ? "delta" : (usePatch ? "patch" : "apk");
+
                         JSObject ret = new JSObject();
                         ret.put("found", latestCode > effectiveCode);
                         ret.put("currentVersionCode", effectiveCode);
                         ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
                         ret.put("minNativeVersionCode", minNativeCode);
-                        ret.put("updateMode", usePatch ? "patch" : "apk");
+                        ret.put("updateMode", updateMode);
                         ret.put("versionCode", latestCode);
                         ret.put("versionName", latestName);
                         ret.put("apkUrl", apkUrl);
                         if (patchUrl.startsWith("https://")) ret.put("patchUrl", patchUrl);
+                        if (deltaUrl.startsWith("https://")) ret.put("deltaUrl", deltaUrl);
+                        if (!vendorAsset.isEmpty()) ret.put("vendorAsset", vendorAsset);
                         if (patchSizeBytes > 0) ret.put("patchSizeBytes", patchSizeBytes);
+                        if (deltaSizeBytes > 0) ret.put("deltaSizeBytes", deltaSizeBytes);
                         if (apkSizeBytes > 0) ret.put("apkSizeBytes", apkSizeBytes);
                         ret.put("changelog", changelog);
                         ret.put("tagName", "v" + latestName + "+" + latestCode);
@@ -2143,14 +2902,14 @@ public class AppUpdaterPlugin extends Plugin {
             HttpURLConnection conn = null;
             try {
                 // 1. Primary: raw.githubusercontent.com/<owner>/<repo>/main/version.json
-                JSObject fromRaw = fetchVersionJson(BuildConfig.UPDATE_VERSION_URL, effectiveCode);
+                JSObject fromRaw = fetchVersionJson(ctx, BuildConfig.UPDATE_VERSION_URL, effectiveCode);
                 if (fromRaw != null && fromRaw.optBoolean("found", false)) {
                     call.resolve(fromRaw);
                     return;
                 }
 
                 // 2. Fallback: GitHub Release asset version.json (bypasses raw CDN lag)
-                JSObject fromReleaseAsset = fetchVersionJson(BuildConfig.RELEASE_VERSION_URL, effectiveCode);
+                JSObject fromReleaseAsset = fetchVersionJson(ctx, BuildConfig.RELEASE_VERSION_URL, effectiveCode);
                 if (fromReleaseAsset != null && fromReleaseAsset.optBoolean("found", false)) {
                     call.resolve(fromReleaseAsset);
                     return;
@@ -2259,8 +3018,9 @@ public class AppUpdaterPlugin extends Plugin {
         }
 
         Context ctx = getContext().getApplicationContext();
+        boolean isOta = "patch".equals(mode) || "delta".equals(mode);
 
-        if (!"patch".equals(mode)
+        if (!isOta
             && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             && !ctx.getPackageManager().canRequestPackageInstalls()) {
             JSObject ret = new JSObject();
@@ -2275,7 +3035,7 @@ public class AppUpdaterPlugin extends Plugin {
         Intent svc = new Intent(ctx, UpdateDownloadService.class);
         svc.setAction(UpdateDownloadService.ACTION_START);
         svc.putExtra(UpdateDownloadService.EXTRA_URL, rawUrl);
-        svc.putExtra(UpdateDownloadService.EXTRA_MODE, "patch".equals(mode) ? "patch" : "apk");
+        svc.putExtra(UpdateDownloadService.EXTRA_MODE, "delta".equals(mode) ? "delta" : ("patch".equals(mode) ? "patch" : "apk"));
         svc.putExtra(UpdateDownloadService.EXTRA_VERSION_CODE, versionCode);
         svc.putExtra(UpdateDownloadService.EXTRA_VERSION_NAME, versionName);
 
@@ -2433,6 +3193,29 @@ public class AppUpdaterPlugin extends Plugin {
       /(super\.onCreate\s*\([^)]*\)\s*;)/,
       `${otaGuard}\n        $1`,
     );
+  }
+
+  if (!java.includes('UpdateCheckWorker.schedule')) {
+    java = java.replace(
+      /(super\.onCreate\s*\([^)]*\)\s*;)/,
+      `$1\n        UpdateCheckWorker.schedule(getApplicationContext());`,
+    );
+  }
+
+  if (!java.includes('onUserLeaveHint')) {
+    const lastBrace = java.lastIndexOf('}');
+    if (lastBrace !== -1) {
+      const leaveMethod = [
+        '',
+        '    @Override',
+        '    public void onUserLeaveHint() {',
+        '        super.onUserLeaveHint();',
+        '        UpdateDownloadService.promoteHeadsUpPopup(getApplicationContext());',
+        '    }',
+        '',
+      ].join('\n');
+      java = java.slice(0, lastBrace) + leaveMethod + java.slice(lastBrace);
+    }
   }
 
   if (!java.includes('WindowInsetsCompat')) {

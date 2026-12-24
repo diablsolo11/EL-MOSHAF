@@ -42,8 +42,13 @@ export function AppUpdateModal({
   if (!update) return null;
 
   const pct = Math.max(0, Math.min(100, Math.round(progress.progress)));
-  const isPatch = update.updateMode === 'patch';
-  const expectedBytes = isPatch ? update.patchSizeBytes : update.apkSizeBytes;
+  const isOta = update.updateMode === 'delta' || update.updateMode === 'patch';
+  const expectedBytes =
+    update.updateMode === 'delta'
+      ? (update.deltaSizeBytes ?? update.patchSizeBytes)
+      : update.updateMode === 'patch'
+        ? update.patchSizeBytes
+        : update.apkSizeBytes;
 
   return (
     <div
@@ -97,9 +102,9 @@ export function AppUpdateModal({
             الإصدار v{update.versionName} متوفر الآن
             {expectedBytes ? ` · ${formatReadableSize(expectedBytes)}` : ''}
           </p>
-          {isPatch && (
+          {isOta && (
             <p className="text-[11px]" style={{ color: 'var(--accent-brass)' }}>
-              تحديث خفيف للتعديلات الجديدة فقط دون إعادة تحميل كامل التطبيق
+              تحديث ذكي للتغييرات الجديدة فقط دون إعادة تحميل كامل التطبيق
             </p>
           )}
         </div>
@@ -196,9 +201,9 @@ export function AppUpdateModal({
         {phase === 'downloading' && (
           <div className="space-y-3 py-1">
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {isPatch
-                ? 'جاري تنزيل التحديث الخفيف وتجهيزه...'
-                : 'جاري تنزيل التحديث... يمكنك الخروج من التطبيق وسيستمر التحميل في شريط الإشعارات.'}
+              {isOta
+                ? 'جاري تنزيل التغييرات الجديدة فقط... يمكنك الخروج وسيظهر إشعار التقدم مباشرة.'
+                : 'جاري تنزيل التحديث... يمكنك الخروج من التطبيق وسيظهر إشعار منبثق لمتابعة التحميل.'}
             </p>
             <div
               className="w-full h-2.5 rounded-full overflow-hidden border"

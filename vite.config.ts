@@ -36,6 +36,18 @@ export default defineConfig(() => {
     build: {
       target: ['es2018', 'chrome64', 'safari12'],
       cssTarget: ['chrome64', 'safari12'],
+      rollupOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor',
+                test: /node_modules[\\/](react|react-dom|scheduler|lucide-react)[\\/]/,
+              },
+            ],
+          },
+        },
+      },
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
