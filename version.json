@@ -1,17 +1,17 @@
 {
-  "latest_version_code": 18,
-  "latest_version_name": "1.1.16",
-  "min_native_version_code": 18,
-  "vendor_asset": "assets/vendor-D3J3n9xW.js",
-  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.16%2B18/EL-MOSHAF-v1.1.16.apk",
-  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.16%2B18/EL-MOSHAF-patch-v1.1.16.zip",
-  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.16%2B18/EL-MOSHAF-delta-v1.1.16.zip",
-  "apk_size_bytes": 7385066,
-  "patch_size_bytes": 138679,
-  "delta_size_bytes": 54173,
+  "latest_version_code": 19,
+  "latest_version_name": "1.1.17",
+  "min_native_version_code": 19,
+  "vendor_asset": "assets/vendor-CX6W_ydw.js",
+  "download_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.17%2B19/EL-MOSHAF-v1.1.17.apk",
+  "patch_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.17%2B19/EL-MOSHAF-patch-v1.1.17.zip",
+  "delta_url": "https://github.com/diablsolo11/EL-MOSHAF/releases/download/v1.1.17%2B19/EL-MOSHAF-delta-v1.1.17.zip",
+  "apk_size_bytes": 7388302,
+  "patch_size_bytes": 139832,
+  "delta_size_bytes": 55305,
   "changelog": [
-    "اعتماد الخط المشرقي الواضح (Amiri Quran) محلياً للعمل بدون إنترنت بنقاط الفاء والقاف المشرقية القياسية",
-    "توحيد ترميز كامل المصحف برواية ورش إلى اليونيكود العربي القياسي (تحديث 4221 آية مع صفر حروف ناقصة)",
-    "فصل الياء عن الهمزة والتنوين في كلمات مثل (شَيْـٔاً) ومنع تداخل أو قص التشكيل"
+    "إصلاح وتشغيل تلاوة الصباح تلقائياً في الخلفية عبر منبه أندرويد الدقيق حتى مع إغلاق التطبيق أو قفل الشاشة",
+    "إضافة أزرار التشغيل/الإيقاف المؤقت والإيقاف الكلي في إشعار وشاشة القفل مع قفل المعالج WakeLock وإعادة جدولة المنبه بعد إعادة تشغيل الهاتف",
+    "إضافة فحص تلقائي داخل الإعدادات لإذن الإشعارات والمنبه الدقيق وإلغاء قيود البطارية (لا توجد قيود)"
   ]
 }
