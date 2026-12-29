@@ -167,8 +167,8 @@ export const MushafPageView = memo(function MushafPageView({
   const isOpeningSpread = page === 1 || page === 2;
 
   const [renderMetrics, setRenderMetrics] = useState<FitMetrics>(() => ({
-    fs: isOpeningSpread ? 30 : 22,
-    lh: isOpeningSpread ? 2.15 : 1.78,
+    fs: isOpeningSpread ? 28 : 20,
+    lh: isOpeningSpread ? 2.35 : 2.3,
   }));
 
   useLayoutEffect(() => {
@@ -184,8 +184,8 @@ export const MushafPageView = memo(function MushafPageView({
       const availW = container.clientWidth;
       if (availH <= 0 || availW <= 0) return;
 
-      // Leave tiny safety breathing room inside border so descenders/diacritics never clip
-      const targetH = Math.max(80, availH - 4);
+      // Leave generous vertical breathing room inside border so tall Warsh marks and descenders never clip
+      const targetH = Math.max(80, availH - 8);
 
       if (largeSlide) {
         // Large-print paginated mode: keep big readable font, only clamp gently if a glyph overflows by a few px
@@ -206,7 +206,7 @@ export const MushafPageView = memo(function MushafPageView({
         return;
       }
 
-      const cacheKey = `v2:${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}:${fontScale}`;
+      const cacheKey = `v4:${page}:${Math.round(availW)}:${Math.round(availH)}:${ayahs.length}:${fontScale}`;
       const cached = FIT_CACHE.get(cacheKey);
       if (cached) {
         inner.style.fontSize = `${cached.fs}px`;
@@ -217,9 +217,9 @@ export const MushafPageView = memo(function MushafPageView({
         return;
       }
 
-      const lh = isOpeningSpread ? 2.15 : 1.78;
-      let low = 11;
-      let high = isOpeningSpread ? 48 : 40;
+      const lh = isOpeningSpread ? 2.35 : 2.3;
+      let low = 9.5;
+      let high = isOpeningSpread ? 46 : 38;
       let best = low;
 
       inner.style.lineHeight = String(lh);
@@ -236,14 +236,14 @@ export const MushafPageView = memo(function MushafPageView({
         }
       }
 
-      // If still slightly tight at min size, tighten line-height gently
+      // If still slightly tight at min size, tighten line-height gently without allowing diacritics to collide
       let finalLh = lh;
       let maxFitFs = Math.floor(best * 10) / 10;
       inner.style.fontSize = `${maxFitFs}px`;
       if (inner.scrollHeight > targetH) {
-        finalLh = 1.56;
+        finalLh = 2.05;
         inner.style.lineHeight = String(finalLh);
-        while (inner.scrollHeight > targetH && maxFitFs > 10) {
+        while (inner.scrollHeight > targetH && maxFitFs > 9.5) {
           maxFitFs = Math.round((maxFitFs - 0.5) * 10) / 10;
           inner.style.fontSize = `${maxFitFs}px`;
         }
@@ -380,7 +380,8 @@ export const MushafPageView = memo(function MushafPageView({
         >
           <div
             ref={textWrapRef}
-            className="w-full"
+            className="w-full py-1.5"
+            dir="rtl"
             style={{
               fontSize: `${renderMetrics.fs}px`,
               lineHeight: renderMetrics.lh,
@@ -407,10 +408,11 @@ export const MushafPageView = memo(function MushafPageView({
                         />
                         {group.surahNumber !== 9 && (
                           <div
-                            className="font-quran text-center my-1"
+                            className="font-quran text-center my-0.5 py-0.5"
+                            dir="rtl"
                             style={{
                               fontSize: '0.88em',
-                              lineHeight: 1.55,
+                              lineHeight: 2.1,
                               color: 'var(--text-ink)',
                             }}
                           >
@@ -467,10 +469,11 @@ export const MushafPageView = memo(function MushafPageView({
                         />
                         {group.surahNumber !== 9 && (
                           <div
-                            className="font-quran text-center my-1"
+                            className="font-quran text-center my-0.5 py-0.5"
+                            dir="rtl"
                             style={{
                               fontSize: '0.9em',
-                              lineHeight: 1.55,
+                              lineHeight: 2.1,
                               color: 'var(--text-ink)',
                             }}
                           >

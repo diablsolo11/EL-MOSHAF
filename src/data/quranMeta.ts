@@ -309,9 +309,9 @@ export function getRevelationLabel(type: 'Meccan' | 'Medinan'): string {
 /** Normalize Arabic text for forgiving search (strips tashkeel & unifies alef/ya/ta marbuta) */
 export function normalizeArabic(text: string): string {
   return text
-    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200C-\u200F]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
+    .replace(/[ىے]/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/ؤ/g, 'و')
     .replace(/ئ/g, 'ي')
@@ -319,7 +319,7 @@ export function normalizeArabic(text: string): string {
     .trim();
 }
 
-export const BASMALA_TEXT = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
+export const BASMALA_TEXT = 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ';
 
 /**
  * Strip leading Basmala from the first ayah of Surahs other than Al-Fatihah (1) and At-Tawbah (9),
@@ -331,6 +331,7 @@ export function stripLeadingBasmala(text: string, surahNumber: number, numberInS
   }
   const trimmed = text.trim();
   const candidates = [
+    'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ',
     'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
     'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
     'بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ',

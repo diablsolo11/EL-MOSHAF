@@ -50,9 +50,9 @@ export function clearLargePaginationCache(): void {
 }
 
 export function getLargeFontMetrics(availW: number): { fontPx: number; lineHeight: number } {
-  // Extra-large, crystal-clear low-vision reading size on phones (36–43px) and tablets (up to 48px)
-  const fontPx = Math.min(48, Math.max(36, Math.round(availW * 0.105)));
-  return { fontPx, lineHeight: 1.85 };
+  // Extra-large, crystal-clear low-vision reading size with generous vertical clearance for Warsh marks
+  const fontPx = Math.min(44, Math.max(32, Math.round(availW * 0.095)));
+  return { fontPx, lineHeight: 2.3 };
 }
 
 function getMeasureHost(): HTMLDivElement | null {
@@ -66,9 +66,13 @@ function getMeasureHost(): HTMLDivElement | null {
   div.style.visibility = 'hidden';
   div.style.pointerEvents = 'none';
   div.style.direction = 'rtl';
+  div.style.unicodeBidi = 'isolate';
+  div.style.fontVariantLigatures = 'normal';
+  div.style.textRendering = 'optimizeLegibility';
+  div.style.fontFeatureSettings = '"kern" 1, "liga" 1, "calt" 1, "mark" 1, "mkmk" 1';
   div.style.boxSizing = 'border-box';
   div.style.margin = '0';
-  div.style.padding = '0';
+  div.style.padding = '6px 0';
   document.body.appendChild(div);
   measureHost = div;
   return div;
@@ -169,12 +173,12 @@ function renderMeasurementHtml(tokens: FlatToken[], fontPx: number): string {
       // Reserve exact vertical space matching illuminated SurahHeaderCartouche + optional Basmala
       html += `<div style="height:64px;margin:4px 0;"></div>`;
       if (g.surahNumber !== 9) {
-        html += `<div class="font-quran" style="text-align:center;margin:4px 0;font-size:${(
+        html += `<div class="font-quran" dir="rtl" style="text-align:center;margin:2px 0;padding:2px 0;font-size:${(
           fontPx * 0.88
-        ).toFixed(1)}px;line-height:1.55;">${BASMALA_TEXT}</div>`;
+        ).toFixed(1)}px;line-height:2.1;">${BASMALA_TEXT}</div>`;
       }
     }
-    html += `<p class="font-quran mushaf-text-flow" style="margin:0;">`;
+    html += `<p class="font-quran mushaf-text-flow" dir="rtl" style="margin:0;">`;
     for (const seg of g.segments) {
       html += `<span>${formatMeasurementSegment(seg.text)}${
         seg.showMedallion
@@ -325,7 +329,7 @@ export function paginateAyahsForLargeMode(
     ];
   }
 
-  const cacheKey = `${page}:${safeW}:${safeH}:${ayahs.length}`;
+  const cacheKey = `v4:${page}:${safeW}:${safeH}:${ayahs.length}`;
   const cached = LARGE_CACHE.get(cacheKey);
   if (cached) return cached;
 

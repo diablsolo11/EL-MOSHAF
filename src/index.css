@@ -129,8 +129,13 @@ html[data-native-insets="1"].dark {
 }
 
 .font-quran {
-  font-family: "Amiri Quran", "Amiri", "Traditional Arabic", serif;
-  font-feature-settings: "liga" 1, "kern" 1, "mark" 1, "mkmk" 1;
+  font-family: 'Amiri Quran', 'Traditional Arabic', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  text-rendering: optimizeLegibility;
+  font-variant-ligatures: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "mark" 1, "mkmk" 1;
+  line-height: 2.3;
 }
 
 .font-amiri {
@@ -148,9 +153,14 @@ html[data-native-insets="1"].dark {
 }
 
 .mushaf-text-flow {
+  direction: rtl;
+  unicode-bidi: isolate;
   text-align: justify;
   text-align-last: center;
   word-spacing: 0.015em;
+  letter-spacing: 0;
+  font-variant-ligatures: inherit;
+  font-feature-settings: inherit;
 }
 
 .mushaf-ayah-inline {

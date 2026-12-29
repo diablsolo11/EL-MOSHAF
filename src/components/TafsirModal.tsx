@@ -217,7 +217,8 @@ export function TafsirModal({
                     style={{ borderColor: 'var(--border-hairline)' }}
                   >
                     <p
-                      className="font-quran leading-[1.95] text-right"
+                      className="font-quran leading-[2.3] text-right py-1"
+                      dir="rtl"
                       style={{
                         fontSize: `${sizes.ayahPx}px`,
                         color: 'var(--accent-primary)',
