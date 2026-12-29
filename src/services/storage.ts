@@ -187,11 +187,24 @@ export function loadMorningQuran(): MorningQuranConfig {
       ? Math.max(0, Math.floor(saved.resumePositionMs))
       : 0;
 
+  const hour =
+    typeof saved.hour === 'number' && Number.isFinite(saved.hour)
+      ? Math.max(0, Math.min(23, Math.floor(saved.hour)))
+      : DEFAULT_MORNING_QURAN.hour;
+  const minute =
+    typeof saved.minute === 'number' && Number.isFinite(saved.minute)
+      ? Math.max(0, Math.min(59, Math.floor(saved.minute)))
+      : DEFAULT_MORNING_QURAN.minute;
+  const durationMinutes =
+    typeof saved.durationMinutes === 'number' && Number.isFinite(saved.durationMinutes)
+      ? Math.max(5, Math.min(180, Math.floor(saved.durationMinutes)))
+      : DEFAULT_MORNING_QURAN.durationMinutes;
+
   return {
     enabled: hasV2 ? saved.enabled !== false : true,
-    hour: 8,
-    minute: 0,
-    durationMinutes: 30,
+    hour,
+    minute,
+    durationMinutes,
     reciterId,
     resumeSurah,
     resumePositionMs,
@@ -202,8 +215,8 @@ export function loadMorningQuran(): MorningQuranConfig {
 export function saveMorningQuran(config: MorningQuranConfig): void {
   safeWrite(KEYS.morningQuran, {
     ...config,
-    hour: 8,
-    minute: 0,
-    durationMinutes: 30,
+    hour: Math.max(0, Math.min(23, Math.floor(config.hour ?? 8))),
+    minute: Math.max(0, Math.min(59, Math.floor(config.minute ?? 0))),
+    durationMinutes: Math.max(5, Math.min(180, Math.floor(config.durationMinutes ?? 30))),
   });
 }

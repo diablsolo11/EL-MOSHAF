@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react';
-import { Bell, Check, Play, RotateCcw, Square, Volume2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Bell, Check, Play, RotateCcw, ShieldCheck, Square, Volume2, X } from 'lucide-react';
 import {
   calculateAfterFajrReminder,
   formatClock,
 } from '../services/fajrTime';
 import {
+  getMorningReliabilityStatus,
+  isNativeMorningPluginAvailable,
   MORNING_RECITERS,
+  openNativeAppSettings,
+  requestBatteryOptimization,
+  requestExactAlarmPermission,
   type MorningPlaybackState,
+  type MorningReliabilityStatus,
 } from '../services/morningQuran';
 import { getInstalledVersion, type InstalledVersionInfo } from '../services/appUpdater';
 import {
@@ -100,13 +106,39 @@ export function SettingsModal({
   const [installedVer, setInstalledVer] = useState<InstalledVersionInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const [reliability, setReliability] = useState<MorningReliabilityStatus | null>(null);
+  const [showReliabilityCard, setShowReliabilityCard] = useState(false);
+
+  const refreshReliability = useCallback(async () => {
+    const nextPerm = await getNotificationPermission();
+    setPerm(nextPerm);
+    if (isNativeMorningPluginAvailable()) {
+      const rel = await getMorningReliabilityStatus();
+      setReliability(rel);
+      if (rel && (!rel.notificationGranted || !rel.exactAlarmGranted || !rel.batteryOptimizationIgnored)) {
+        setShowReliabilityCard(true);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
-    getNotificationPermission().then(setPerm);
+    void refreshReliability();
     getInstalledVersion().then(setInstalledVer);
     setUpdateCheckMsg(null);
-  }, [isOpen]);
+
+    const onReturnFromSettings = () => {
+      if (!document.hidden) {
+        void refreshReliability();
+      }
+    };
+    window.addEventListener('focus', onReturnFromSettings);
+    document.addEventListener('visibilitychange', onReturnFromSettings);
+    return () => {
+      window.removeEventListener('focus', onReturnFromSettings);
+      document.removeEventListener('visibilitychange', onReturnFromSettings);
+    };
+  }, [isOpen, refreshReliability]);
 
   if (!isOpen) return null;
 
@@ -439,31 +471,66 @@ export function SettingsModal({
           </p>
         </div>
 
-        {/* Automatic Daily Morning Online Quran Recitation (minimal controls) */}
+        {/* Automatic Daily Morning Online Quran Recitation (minimal controls + native reliability check) */}
         <div className="pt-4 border-t space-y-3" style={{ borderColor: 'var(--border-hairline)' }}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <Volume2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold" style={{ color: 'var(--text-ink)' }}>
                   تلاوة الصباح بالإنترنت
                 </h3>
                 <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  تلقائياً 08:00 صباحاً لمدة نصف ساعة بالوضع العام فقط · تبدأ من الفاتحة وتكمل من حيث توقفت
+                  تعمل يومياً لمدة 30 دقيقة بالوضع العام فقط · تبدأ من الفاتحة وتكمل من حيث توقفت
                 </p>
               </div>
             </div>
+
+            <input
+              type="time"
+              value={formatTimeValue(morningQuran.hour, morningQuran.minute)}
+              onChange={(e) => {
+                const parsed = parseTimeValue(e.target.value);
+                if (!parsed) return;
+                onUpdateMorningQuran({
+                  ...morningQuran,
+                  hour: parsed.hour,
+                  minute: parsed.minute,
+                });
+              }}
+              className="px-2 py-1 text-xs tabular-nums rounded-sm border focus:outline-none focus:border-[var(--accent-primary)] shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-ink)',
+              }}
+              aria-label="وقت تلاوة الصباح"
+            />
 
             <button
               type="button"
               role="switch"
               aria-checked={morningQuran.enabled}
-              onClick={() => {
+              onClick={async () => {
                 const nextEnabled = !morningQuran.enabled;
                 if (!nextEnabled && (morningPlayback.isPlaying || morningPlayback.isBuffering)) {
                   onStopMorningNow();
                 }
                 onUpdateMorningQuran({ ...morningQuran, enabled: nextEnabled });
+                if (nextEnabled) {
+                  if (perm !== 'granted') {
+                    const nextPerm = await requestNotificationPermission();
+                    setPerm(nextPerm);
+                  }
+                  if (isNativeMorningPluginAvailable()) {
+                    const rel = await getMorningReliabilityStatus();
+                    setReliability(rel);
+                    if (rel && !rel.exactAlarmGranted) {
+                      await requestExactAlarmPermission();
+                    }
+                    setShowReliabilityCard(true);
+                  }
+                }
               }}
               className="w-11 h-6 rounded-full relative cursor-pointer transition-colors shrink-0"
               style={{
@@ -482,6 +549,179 @@ export function SettingsModal({
               />
             </button>
           </div>
+
+          {morningQuran.enabled && isNativeMorningPluginAvailable() && reliability && (
+            (() => {
+              const allGranted =
+                reliability.notificationGranted &&
+                reliability.exactAlarmGranted &&
+                reliability.batteryOptimizationIgnored;
+              if (allGranted && !showReliabilityCard) {
+                return (
+                  <div
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-sm border text-[11px]"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--accent-primary)' }}>
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>التشغيل التلقائي في الخلفية مفعّل بالكامل</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowReliabilityCard(true)}
+                      className="underline underline-offset-4 cursor-pointer shrink-0"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      التفاصيل
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  className="p-3 rounded-sm border space-y-2.5 text-[11px]"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: allGranted ? 'var(--border-hairline)' : 'var(--accent-brass)',
+                    color: 'var(--text-ink)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold inline-flex items-center gap-1.5">
+                      <ShieldCheck
+                        className="w-4 h-4 shrink-0"
+                        style={{ color: allGranted ? 'var(--accent-primary)' : 'var(--accent-brass)' }}
+                      />
+                      <span>
+                        {allGranted
+                          ? 'التطبيق مهيّأ للعمل في الخلفية حتى عند الإغلاق'
+                          : 'إعدادات ضرورية لعمل التلاوة عند إغلاق التطبيق'}
+                      </span>
+                    </span>
+                    {allGranted && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReliabilityCard(false)}
+                        className="text-[10px] underline cursor-pointer shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        إخفاء
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {reliability.sdkInt >= 33 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          1. إذن الإشعارات (Android 13+)
+                        </span>
+                        {reliability.notificationGranted ? (
+                          <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--accent-primary)' }}>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>مسموح</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextPerm = await requestNotificationPermission();
+                              setPerm(nextPerm);
+                              if (nextPerm === 'denied') {
+                                await openNativeAppSettings();
+                              }
+                              void refreshReliability();
+                            }}
+                            className="px-2 py-1 rounded-sm font-medium cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-on-primary)',
+                            }}
+                          >
+                            سماح بالإشعارات
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {reliability.sdkInt >= 31 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          {reliability.sdkInt >= 33 ? '2.' : '1.'} المنبه الدقيق (Alarms)
+                        </span>
+                        {reliability.exactAlarmGranted ? (
+                          <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--accent-primary)' }}>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>مسموح</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await requestExactAlarmPermission();
+                              void refreshReliability();
+                            }}
+                            className="px-2 py-1 rounded-sm font-medium cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-on-primary)',
+                            }}
+                          >
+                            تفعيل المنبه الدقيق
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span style={{ color: 'var(--text-secondary)' }}>
+                        {reliability.sdkInt >= 33 ? '3.' : reliability.sdkInt >= 31 ? '2.' : '1.'} البطارية: لا توجد قيود (Unrestricted)
+                      </span>
+                      {reliability.batteryOptimizationIgnored ? (
+                        <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--accent-primary)' }}>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>غير مقيدة</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await requestBatteryOptimization();
+                            void refreshReliability();
+                          }}
+                          className="px-2 py-1 rounded-sm font-medium cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--accent-brass)',
+                            color: '#14110b',
+                          }}
+                        >
+                          إزالة قيود البطارية
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-1 border-t flex items-center justify-between gap-2 flex-wrap" style={{ borderColor: 'var(--border-hairline)' }}>
+                    <span className="leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      أجهزة Xiaomi وSamsung وOppo وHuawei: اختر «لا توجد قيود / Unrestricted» وفعّل التشغيل التلقائي إن وجد.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openNativeAppSettings()}
+                      className="underline underline-offset-4 font-medium cursor-pointer shrink-0"
+                      style={{ color: 'var(--accent-primary)' }}
+                    >
+                      فتح إعدادات التطبيق
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             {MORNING_RECITERS.map((reciter) => {

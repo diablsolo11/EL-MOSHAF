@@ -66,6 +66,14 @@ interface NativeMorningStatus {
   endsAtMs?: number;
 }
 
+export interface MorningReliabilityStatus {
+  exactAlarmGranted: boolean;
+  batteryOptimizationIgnored: boolean;
+  notificationGranted: boolean;
+  manufacturer: string;
+  sdkInt: number;
+}
+
 interface NativeMorningQuranPlugin {
   syncSchedule: (opts: {
     enabled: boolean;
@@ -86,6 +94,10 @@ interface NativeMorningQuranPlugin {
   }) => Promise<{ started: boolean; reason?: string }>;
   stopNow: () => Promise<{ surahNumber?: number; positionMs?: number } | void>;
   getStatus: () => Promise<NativeMorningStatus>;
+  getReliabilityStatus?: () => Promise<MorningReliabilityStatus>;
+  requestExactAlarmPermission?: () => Promise<{ granted: boolean; opened: boolean }>;
+  requestBatteryOptimization?: () => Promise<{ opened: boolean }>;
+  openAppSettings?: () => Promise<{ opened: boolean }>;
 }
 
 interface WindowWithMorningPlugin extends Window {
@@ -161,6 +173,51 @@ export async function getNativeMorningStatus(): Promise<NativeMorningStatus | nu
     return await plugin.getStatus();
   } catch {
     return null;
+  }
+}
+
+export async function getMorningReliabilityStatus(): Promise<MorningReliabilityStatus | null> {
+  const plugin = getNativePlugin();
+  if (!plugin?.getReliabilityStatus) return null;
+  try {
+    return await plugin.getReliabilityStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function requestExactAlarmPermission(): Promise<{
+  granted: boolean;
+  opened: boolean;
+} | null> {
+  const plugin = getNativePlugin();
+  if (!plugin?.requestExactAlarmPermission) return null;
+  try {
+    return await plugin.requestExactAlarmPermission();
+  } catch {
+    return null;
+  }
+}
+
+export async function requestBatteryOptimization(): Promise<boolean> {
+  const plugin = getNativePlugin();
+  if (!plugin?.requestBatteryOptimization) return false;
+  try {
+    const res = await plugin.requestBatteryOptimization();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function openNativeAppSettings(): Promise<boolean> {
+  const plugin = getNativePlugin();
+  if (!plugin?.openAppSettings) return false;
+  try {
+    const res = await plugin.openAppSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
   }
 }
 
