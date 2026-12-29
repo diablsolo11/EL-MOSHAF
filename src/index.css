@@ -111,7 +111,12 @@ html[data-native-insets="1"].dark {
 
   button,
   a,
-  [role="button"] {
+  input,
+  select,
+  textarea,
+  [role="button"],
+  [role="switch"],
+  [role="tab"] {
     touch-action: manipulation;
   }
 }
@@ -149,6 +154,23 @@ html[data-native-insets="1"].dark {
 .mushaf-sheet {
   background-color: var(--bg-page);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  contain: layout style paint;
+}
+
+.gpu-slide-layer {
+  contain: layout style paint;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+.smooth-scroll-y {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.contain-item {
   contain: layout style paint;
 }
 

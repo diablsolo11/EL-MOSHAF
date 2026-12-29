@@ -222,7 +222,7 @@ export function SettingsModal({
       />
 
       <section
-        className="settings-sheet relative z-10 w-full max-w-md rounded-t-sm sm:rounded-sm border p-5 sm:p-6 space-y-6 overflow-y-auto"
+        className="settings-sheet relative z-10 w-full max-w-md rounded-t-sm sm:rounded-sm border p-5 sm:p-6 space-y-6 overflow-y-auto smooth-scroll-y"
         style={{
           paddingBottom: 'calc(var(--safe-bottom) + 1rem)',
           backgroundColor: 'var(--bg-page)',

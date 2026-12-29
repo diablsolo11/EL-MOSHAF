@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { getSurahMeta, toArabicDigits } from '../data/quranMeta';
 import { fetchPageTafsirForAyahs } from '../services/quranApi';
@@ -25,7 +25,7 @@ const TAFSIR_SIZES: Record<FontScaleMode, { ayahPx: number; bodyPx: number; lh: 
  * (never mixes the previous or next Surah on shared pages).
  * Follows the user's selected font size (صغير / متوسط / كبير) and theme.
  */
-export function TafsirModal({
+export const TafsirModal = memo(function TafsirModal({
   isOpen,
   page,
   activeSurahNumber,
@@ -186,7 +186,7 @@ export function TafsirModal({
 
         {/* Scrollable Tafsir Content (strictly active Surah's ayahs on this page) */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 select-text"
+          className="flex-1 min-h-0 overflow-y-auto smooth-scroll-y px-4 sm:px-6 py-4 space-y-4 select-text"
           style={{
             paddingBottom: 'calc(var(--safe-bottom) + 1.5rem)',
             WebkitUserSelect: 'text',
@@ -213,7 +213,7 @@ export function TafsirModal({
                 return (
                   <article
                     key={ayah.number}
-                    className="py-4 first:pt-1 last:pb-1 space-y-2.5"
+                    className="contain-item py-4 first:pt-1 last:pb-1 space-y-2.5"
                     style={{ borderColor: 'var(--border-hairline)' }}
                   >
                     <p
@@ -247,4 +247,4 @@ export function TafsirModal({
       </section>
     </div>
   );
-}
+});

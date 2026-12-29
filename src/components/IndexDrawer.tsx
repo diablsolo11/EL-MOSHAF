@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   HIZB_META,
@@ -27,7 +27,7 @@ interface IndexDrawerProps {
 
 type RevelationFilter = 'all' | 'Meccan' | 'Medinan';
 
-export function IndexDrawer({
+export const IndexDrawer = memo(function IndexDrawer({
   isOpen,
   activeTab,
   onTabChange,
@@ -181,7 +181,7 @@ export function IndexDrawer({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-3">
+        <div className="flex-1 overflow-y-auto smooth-scroll-y px-4 py-3">
           {activeTab === 'surahs' ? (
             <div>
               <div className="flex items-center gap-4 text-xs mb-2.5 pb-2 border-b" style={{ borderColor: 'var(--border-hairline)' }}>
@@ -224,7 +224,7 @@ export function IndexDrawer({
                         onSelectSurah(s.number);
                         onClose();
                       }}
-                      className="w-full py-2.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                      className="contain-item w-full py-2.5 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
                       style={{
                         borderColor: 'var(--border-hairline)',
                         backgroundColor: isCurrent ? 'var(--highlight-ayah)' : undefined,
@@ -289,7 +289,7 @@ export function IndexDrawer({
                       onSelectPage(h.startPage);
                       onClose();
                     }}
-                    className="w-full py-3 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
+                    className="contain-item w-full py-3 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors hover:bg-[var(--bg-surface)] rounded-sm"
                     style={{
                       borderColor: 'var(--border-hairline)',
                       backgroundColor: isActive ? 'var(--highlight-ayah)' : undefined,
@@ -369,4 +369,4 @@ export function IndexDrawer({
       </aside>
     </div>
   );
-}
+});

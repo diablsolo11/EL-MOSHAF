@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Play, Square, Volume2 } from 'lucide-react';
 import { getSurahMeta, toArabicDigits } from '../data/quranMeta';
 import { getMorningReciter, type MorningPlaybackState } from '../services/morningQuran';
@@ -16,7 +16,7 @@ interface MorningAudioBarProps {
  * Compact floating morning recitation strip.
  * Strictly hidden whenever morning audio is inactive so the Mushaf stays 100% distraction-free.
  */
-export function MorningAudioBar({
+export const MorningAudioBar = memo(function MorningAudioBar({
   playback,
   hudVisible,
   onPlayResume,
@@ -145,4 +145,4 @@ export function MorningAudioBar({
       </div>
     </div>
   );
-}
+});

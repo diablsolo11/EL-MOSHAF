@@ -19,6 +19,8 @@ const DUA_SCALE_FACTORS: Record<FontScaleMode, number> = {
   large: 1.0,
 };
 
+let duaFontsReady = false;
+
 /**
  * Framed archival page for Dua Khatm Al-Quran (دعاء ختم القرآن) right after Surah An-Nas.
  * Strictly zero vertical scroll; in Large mode it splits cleanly across 3 horizontal slides.
@@ -90,15 +92,21 @@ export const KhatmDuaPageView = memo(function KhatmDuaPageView({
     };
 
     measure();
-    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+    if (
+      !duaFontsReady &&
+      typeof document !== 'undefined' &&
+      document.fonts &&
+      document.fonts.ready
+    ) {
       document.fonts.ready.then(() => {
+        duaFontsReady = true;
         if (!disposed) measure();
       });
     }
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(container);
-    else window.addEventListener('resize', measure);
+    else window.addEventListener('resize', measure, { passive: true });
 
     return () => {
       disposed = true;

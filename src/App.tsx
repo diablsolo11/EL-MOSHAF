@@ -883,6 +883,64 @@ export default function App() {
     void morningQuranController.stop();
   }, []);
 
+  const handleRetryPage = useCallback(() => {
+    setReloadToken((n) => n + 1);
+  }, []);
+
+  const handlePlayMorningResume = useCallback(() => {
+    void morningQuranController.play(
+      morningPlayback.reciterId,
+      morningPlayback.surahNumber || morningQuran.resumeSurah,
+      morningPlayback.positionMs || morningQuran.resumePositionMs,
+      morningQuran.durationMinutes,
+    );
+  }, [
+    morningPlayback.reciterId,
+    morningPlayback.surahNumber,
+    morningPlayback.positionMs,
+    morningQuran.resumeSurah,
+    morningQuran.resumePositionMs,
+    morningQuran.durationMinutes,
+  ]);
+
+  const handleNextMorningSurah = useCallback(() => {
+    void morningQuranController.nextSurah();
+  }, []);
+
+  const handlePrevMorningSurah = useCallback(() => {
+    void morningQuranController.prevSurah();
+  }, []);
+
+  const handleOpenSurahs = useCallback(() => {
+    setIndexTab('surahs');
+    setIndexOpen(true);
+    setHudVisible(false);
+  }, []);
+
+  const handleOpenTafsir = useCallback(() => {
+    if (currentPage === KHATM_DUA_PAGE) {
+      showToast('هذه صفحة دعاء ختم القرآن');
+      return;
+    }
+    setTafsirOpen(true);
+    setHudVisible(false);
+  }, [currentPage, showToast]);
+
+  const handleOpenSettings = useCallback(() => {
+    setSettingsOpen(true);
+    setHudVisible(false);
+  }, []);
+
+  const handleCloseIndex = useCallback(() => setIndexOpen(false), []);
+  const handleCloseTafsir = useCallback(() => setTafsirOpen(false), []);
+  const handleSelectIndexPage = useCallback(
+    (page: number) => {
+      goToPage(page);
+      setHudVisible(false);
+    },
+    [goToPage],
+  );
+
   const handleManualUpdateCheck = useCallback(async (): Promise<
     'found' | 'up_to_date' | 'offline'
   > => {
@@ -1064,7 +1122,7 @@ export default function App() {
           pagesData={pagesData}
           loadingCurrent={loading}
           errorCurrent={error}
-          onRetry={() => setReloadToken((n) => n + 1)}
+          onRetry={handleRetryPage}
           onSlideChange={handleSlideChange}
           onTapPage={handleTapPage}
           savedBookmarkPage={savedBookmark?.page ?? null}
@@ -1075,17 +1133,10 @@ export default function App() {
       <MorningAudioBar
         playback={morningPlayback}
         hudVisible={hudVisible}
-        onPlayResume={() => {
-          void morningQuranController.play(
-            morningPlayback.reciterId,
-            morningPlayback.surahNumber || morningQuran.resumeSurah,
-            morningPlayback.positionMs || morningQuran.resumePositionMs,
-            morningQuran.durationMinutes,
-          );
-        }}
+        onPlayResume={handlePlayMorningResume}
         onStop={handleStopMorningNow}
-        onNextSurah={() => void morningQuranController.nextSurah()}
-        onPrevSurah={() => void morningQuranController.prevSurah()}
+        onNextSurah={handleNextMorningSurah}
+        onPrevSurah={handlePrevMorningSurah}
       />
 
       {/* Hidden-until-tap Bottom Icon Dock & Safe-Area Top Strip */}
@@ -1096,25 +1147,11 @@ export default function App() {
         currentHizb={currentHizb}
         savedBookmark={savedBookmark}
         toastMessage={toastMessage}
-        onOpenSurahs={() => {
-          setIndexTab('surahs');
-          setIndexOpen(true);
-          setHudVisible(false);
-        }}
-        onOpenTafsir={() => {
-          if (currentPage === KHATM_DUA_PAGE) {
-            showToast('هذه صفحة دعاء ختم القرآن');
-            return;
-          }
-          setTafsirOpen(true);
-          setHudVisible(false);
-        }}
+        onOpenSurahs={handleOpenSurahs}
+        onOpenTafsir={handleOpenTafsir}
         onSaveBookmark={handleSaveBookmark}
         onGoToBookmark={handleGoToBookmark}
-        onOpenSettings={() => {
-          setSettingsOpen(true);
-          setHudVisible(false);
-        }}
+        onOpenSettings={handleOpenSettings}
       />
 
       {/* Modals & Drawers */}
@@ -1122,15 +1159,12 @@ export default function App() {
         isOpen={indexOpen}
         activeTab={indexTab}
         onTabChange={setIndexTab}
-        onClose={() => setIndexOpen(false)}
+        onClose={handleCloseIndex}
         currentPage={currentPage}
         currentSurahNumber={currentSurahNumber}
         savedBookmark={savedBookmark}
         readPagesCount={readPages.length}
-        onSelectPage={(page) => {
-          goToPage(page);
-          setHudVisible(false);
-        }}
+        onSelectPage={handleSelectIndexPage}
         onSelectSurah={goToSurah}
       />
 
@@ -1140,7 +1174,7 @@ export default function App() {
         activeSurahNumber={currentSurahNumber}
         ayahs={currentPageAyahs}
         fontScale={settings.fontScale}
-        onClose={() => setTafsirOpen(false)}
+        onClose={handleCloseTafsir}
       />
 
       <SettingsModal

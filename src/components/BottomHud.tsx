@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -23,7 +24,7 @@ interface BottomHudProps {
   onOpenSettings: () => void;
 }
 
-export function BottomHud({
+export const BottomHud = memo(function BottomHud({
   visible,
   currentPage,
   currentSurahName,
@@ -209,4 +210,4 @@ export function BottomHud({
       </nav>
     </>
   );
-}
+});
