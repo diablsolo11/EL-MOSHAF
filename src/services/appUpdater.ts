@@ -1,6 +1,8 @@
 import appVersion from '../../app-version.json';
 
-const DEFAULT_GITHUB_REPO = 'diablsolo11/EL-MOSHAF';
+const DEFAULT_DOWNLOADS_REPO = 'diablsolo11/diablsolo11-downloads';
+const VERSION_JSON_FILENAME = 'EL-MOSHAF-version.json';
+const PUBLIC_VERSION_JSON_URL = `https://raw.githubusercontent.com/${DEFAULT_DOWNLOADS_REPO}/main/${VERSION_JSON_FILENAME}`;
 
 const LAST_SEEN_VERSION_CODE_KEY = 'mushaf_last_seen_version_code_v1';
 const PENDING_UPDATE_NOTES_KEY = 'mushaf_pending_update_notes_v1';
@@ -146,7 +148,8 @@ export function isNativeAppUpdaterAvailable(): boolean {
 
 export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
   const fallbackRepo =
-    (import.meta.env.VITE_GITHUB_REPOSITORY as string | undefined)?.trim() || DEFAULT_GITHUB_REPO;
+    (import.meta.env.VITE_DOWNLOADS_REPOSITORY as string | undefined)?.trim() ||
+    DEFAULT_DOWNLOADS_REPO;
   const fallbackCode = Number(appVersion.versionCode) || 1;
   const fallback: InstalledVersionInfo = {
     versionCode: fallbackCode,
@@ -154,7 +157,7 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
     nativeVersionCode: fallbackCode,
     supportsPatch: false,
     supportsDelta: false,
-    updateVersionUrl: `https://raw.githubusercontent.com/${fallbackRepo}/main/version.json`,
+    updateVersionUrl: `https://raw.githubusercontent.com/${fallbackRepo}/main/${VERSION_JSON_FILENAME}`,
     githubRepo: fallbackRepo,
   };
   const plugin = getNativeUpdaterPlugin();
@@ -166,6 +169,19 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
     const code = Number(info?.versionCode);
     const name = typeof info?.versionName === 'string' ? info.versionName.trim() : '';
     const nativeCode = Number(info?.nativeVersionCode);
+    const nativeUpdateUrl =
+      typeof info?.updateVersionUrl === 'string' ? info.updateVersionUrl.trim() : '';
+    const nativeRepo =
+      typeof info?.githubRepo === 'string' ? info.githubRepo.trim() : '';
+    const usePublicDownloadUrl =
+      nativeUpdateUrl && nativeUpdateUrl.includes('/diablsolo11-downloads/')
+        ? nativeUpdateUrl
+        : PUBLIC_VERSION_JSON_URL;
+    const resolvedRepo =
+      nativeRepo && nativeRepo.includes('diablsolo11-downloads')
+        ? nativeRepo
+        : fallbackRepo;
+
     if (Number.isFinite(code) && code > 0 && name) {
       return {
         versionCode: code,
@@ -173,14 +189,8 @@ export async function getInstalledVersion(): Promise<InstalledVersionInfo> {
         nativeVersionCode: Number.isFinite(nativeCode) && nativeCode > 0 ? nativeCode : code,
         supportsPatch: Boolean(info?.supportsPatch),
         supportsDelta: Boolean(info?.supportsDelta),
-        updateVersionUrl:
-          typeof info?.updateVersionUrl === 'string' && info.updateVersionUrl.trim()
-            ? info.updateVersionUrl.trim()
-            : fallback.updateVersionUrl,
-        githubRepo:
-          typeof info?.githubRepo === 'string' && info.githubRepo.trim()
-            ? info.githubRepo.trim()
-            : fallbackRepo,
+        updateVersionUrl: usePublicDownloadUrl,
+        githubRepo: resolvedRepo,
       };
     }
   } catch {
@@ -200,14 +210,16 @@ function parseReleaseNotes(body: unknown): string[] {
   return lines.slice(0, 8);
 }
 
-function parseTagVersion(tagName: unknown): { versionName: string; versionCode: number } | null {
+function parseTagVersion(tagName: unknown): { versionName: string; versionCode?: number } | null {
   if (typeof tagName !== 'string') return null;
-  const match = tagName.trim().match(/^v?(\d+\.\d+\.\d+)\+(\d+)$/);
+  const match = tagName.trim().match(/^(?:el-moshaf-)?v?(\d+\.\d+\.\d+)(?:\+(\d+))?$/);
   if (!match) return null;
   const versionName = match[1];
-  const versionCode = Number(match[2]);
-  if (!Number.isFinite(versionCode) || versionCode <= 0) return null;
-  return { versionName, versionCode };
+  const versionCode = match[2] ? Number(match[2]) : undefined;
+  return {
+    versionName,
+    versionCode: Number.isFinite(versionCode) && (versionCode ?? 0) > 0 ? versionCode : undefined,
+  };
 }
 
 async function resolveUpdateMode(
@@ -308,10 +320,10 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
   const timeoutId = window.setTimeout(() => controller.abort(), 10000);
 
   try {
-    // Try raw main/version.json directly in JS as backup
+    // Try raw main/EL-MOSHAF-version.json directly in JS as backup
     const rawUrlBase =
       installed.updateVersionUrl ||
-      `https://raw.githubusercontent.com/${installed.githubRepo || DEFAULT_GITHUB_REPO}/main/version.json`;
+      `https://raw.githubusercontent.com/${installed.githubRepo || DEFAULT_DOWNLOADS_REPO}/main/${VERSION_JSON_FILENAME}`;
     const rawRes = await fetch(`${rawUrlBase}?t=${Date.now()}`, {
       method: 'GET',
       cache: 'no-store',
@@ -365,14 +377,14 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
           deltaSizeBytes: Number(json.delta_size_bytes) > 0 ? Number(json.delta_size_bytes) : undefined,
           minNativeVersionCode: minNative,
           notes,
-          tagName: `v${vName}+${vCode}`,
+          tagName: `el-moshaf-v${vName}`,
         };
       }
     }
 
-    // Last resort: GitHub Releases API
-    const repoSlug = installed.githubRepo || DEFAULT_GITHUB_REPO;
-    const res = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
+    // Last resort: GitHub Releases API filtered for el-moshaf-v* in public downloads repo
+    const repoSlug = installed.githubRepo || DEFAULT_DOWNLOADS_REPO;
+    const res = await fetch(`https://api.github.com/repos/${repoSlug}/releases?per_page=10`, {
       method: 'GET',
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',
@@ -380,19 +392,36 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
     });
     if (!res.ok) return null;
 
-    const release = (await res.json()) as {
+    const releases = (await res.json()) as Array<{
       draft?: boolean;
       prerelease?: boolean;
       tag_name?: string;
       body?: string;
       assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
-    };
+    }>;
 
-    if (release.draft || release.prerelease) return null;
+    const release = (Array.isArray(releases) ? releases : []).find(
+      (r) =>
+        !r.draft &&
+        !r.prerelease &&
+        typeof r.tag_name === 'string' &&
+        r.tag_name.startsWith('el-moshaf-v'),
+    );
+    if (!release) return null;
 
     const parsedTag = parseTagVersion(release.tag_name);
     if (!parsedTag) return null;
-    if (parsedTag.versionCode <= installed.versionCode) return null;
+
+    // Prefer attached EL-MOSHAF-version.json if present for accurate versionCode & notes
+    const jsonAsset = (release.assets ?? []).find(
+      (a) => a?.name === VERSION_JSON_FILENAME && typeof a.browser_download_url === 'string',
+    );
+    const resolvedVersionCode = parsedTag.versionCode ?? installed.versionCode + 1;
+
+    if (jsonAsset?.browser_download_url && parsedTag.versionName === installed.versionName && !parsedTag.versionCode) {
+      return null;
+    }
+    if (parsedTag.versionCode && parsedTag.versionCode <= installed.versionCode) return null;
 
     const apkAsset = (release.assets ?? []).find(
       (asset) =>
@@ -406,13 +435,13 @@ export async function checkForAppUpdate(): Promise<RemoteUpdateInfo | null> {
 
     const notes = parseReleaseNotes(release.body);
     return {
-      versionCode: parsedTag.versionCode,
+      versionCode: resolvedVersionCode,
       versionName: parsedTag.versionName,
       updateMode: 'apk',
       apkUrl: apkAsset.browser_download_url,
       apkSizeBytes: Number(apkAsset.size) > 0 ? Number(apkAsset.size) : undefined,
       notes,
-      tagName: release.tag_name ?? `v${parsedTag.versionName}+${parsedTag.versionCode}`,
+      tagName: release.tag_name ?? `el-moshaf-v${parsedTag.versionName}`,
     };
   } catch {
     return null;

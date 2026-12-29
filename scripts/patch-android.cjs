@@ -18,10 +18,12 @@ function resolveGitHubRepo() {
   return 'diablsolo11/EL-MOSHAF';
 }
 
-const GITHUB_REPO = resolveGitHubRepo();
-const UPDATE_VERSION_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/version.json`;
-const RELEASE_VERSION_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/version.json`;
-const LATEST_RELEASE_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
+const DOWNLOADS_REPO =
+  (process.env.DOWNLOADS_REPOSITORY || '').trim() || 'diablsolo11/diablsolo11-downloads';
+const VERSION_JSON_FILE = 'EL-MOSHAF-version.json';
+const UPDATE_VERSION_URL = `https://raw.githubusercontent.com/${DOWNLOADS_REPO}/main/${VERSION_JSON_FILE}`;
+const RELEASE_VERSION_URL = `https://github.com/${DOWNLOADS_REPO}/releases/latest/download/${VERSION_JSON_FILE}`;
+const LATEST_RELEASE_PAGE_URL = `https://github.com/${DOWNLOADS_REPO}/releases/latest`;
 
 let appVersion = { versionCode: 2, versionName: '1.1.0' };
 const appVersionPath = path.join(__dirname, '..', 'app-version.json');
@@ -479,7 +481,7 @@ if (fs.existsSync(gradlePath)) {
   if (!gradle.includes('UPDATE_VERSION_URL')) {
     gradle = gradle.replace(
       /(versionName\s+"[^"]*")/,
-      `$1\n        buildConfigField "String", "UPDATE_VERSION_URL", "\\"${UPDATE_VERSION_URL}\\""\n        buildConfigField "String", "RELEASE_VERSION_URL", "\\"${RELEASE_VERSION_URL}\\""\n        buildConfigField "String", "LATEST_RELEASE_PAGE_URL", "\\"${LATEST_RELEASE_PAGE_URL}\\""\n        buildConfigField "String", "GITHUB_REPO", "\\"${GITHUB_REPO}\\""`,
+      `$1\n        buildConfigField "String", "UPDATE_VERSION_URL", "\\"${UPDATE_VERSION_URL}\\""\n        buildConfigField "String", "RELEASE_VERSION_URL", "\\"${RELEASE_VERSION_URL}\\""\n        buildConfigField "String", "LATEST_RELEASE_PAGE_URL", "\\"${LATEST_RELEASE_PAGE_URL}\\""\n        buildConfigField "String", "GITHUB_REPO", "\\"${DOWNLOADS_REPO}\\""`,
     );
   }
 
@@ -3568,9 +3570,16 @@ public class AppUpdaterPlugin extends Plugin {
                 if (qIdx != -1) encodedTag = encodedTag.substring(0, qIdx);
                 int hashIdx = encodedTag.indexOf('#');
                 if (hashIdx != -1) encodedTag = encodedTag.substring(0, hashIdx);
-                String decodedTag = encodedTag.replace("%2B", "+").replace("%2b", "+").trim();
 
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
+                String tagJsonUrl = "https://github.com/" + BuildConfig.GITHUB_REPO + "/releases/download/" + encodedTag + "/${VERSION_JSON_FILE}";
+                JSObject fromTagAsset = fetchVersionJson(ctx, tagJsonUrl, effectiveCode);
+                if (fromTagAsset != null && fromTagAsset.optBoolean("found", false)) {
+                    call.resolve(fromTagAsset);
+                    return;
+                }
+
+                String decodedTag = encodedTag.replace("%2B", "+").replace("%2b", "+").trim();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:el-moshaf-)?v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
                 if (!m.matches()) {
                     call.resolve(fromReleaseAsset != null ? fromReleaseAsset : (fromRaw != null ? fromRaw : ret.put("found", false)));
                     return;
@@ -3578,11 +3587,7 @@ public class AppUpdaterPlugin extends Plugin {
 
                 String vName = m.group(1);
                 long vCode = Long.parseLong(m.group(2));
-                String repoSlug = BuildConfig.GITHUB_REPO;
-                String repoName = repoSlug.contains("/")
-                    ? repoSlug.substring(repoSlug.indexOf('/') + 1)
-                    : repoSlug;
-                String apkUrl = "https://github.com/" + repoSlug + "/releases/download/" + encodedTag + "/" + repoName + "-v" + vName + ".apk";
+                String apkUrl = "https://github.com/" + BuildConfig.GITHUB_REPO + "/releases/download/" + encodedTag + "/EL-MOSHAF-v" + vName + ".apk";
 
                 if (vCode > effectiveCode) {
                     ret.put("found", true);

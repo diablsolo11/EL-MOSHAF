@@ -33,7 +33,7 @@ jobs:
 
       - name: Build web app (includes full offline Quran)
         env:
-          VITE_GITHUB_REPOSITORY: ${{ github.repository }}
+          VITE_DOWNLOADS_REPOSITORY: diablsolo11/diablsolo11-downloads
         run: |
           npm run build
           rm -rf dist/assets/aistudio
@@ -45,6 +45,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
 
       - name: Add Android platform, Mushaf icon, status bar logo, and permissions
+        env:
+          DOWNLOADS_REPOSITORY: diablsolo11/diablsolo11-downloads
         run: |
           if [ ! -d android ]; then
             npx cap add android
@@ -226,17 +228,20 @@ jobs:
           name: EL-MOSHAF-DEBUG-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish Signed GitHub Release & Auto-Update version.json on main
+      - name: Publish Signed GitHub Release & Update EL-MOSHAF-version.json on Public Repo
         if: steps.keystore.outputs.signed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO_SLUG: ${{ github.repository }}
-          TARGET_BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          DOWNLOADS_REPO: diablsolo11/diablsolo11-downloads
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::RELEASE_TOKEN secret is not set. Add a PAT with access to ${DOWNLOADS_REPO}."
+            exit 1
+          fi
+
           VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(v.versionName)")"
           VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(v.versionCode)")"
-          TAG="v${VERSION_NAME}+${VERSION_CODE}"
-          ENCODED_TAG="${TAG//+/%2B}"
+          TAG="el-moshaf-v${VERSION_NAME}"
 
           RAW_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           if [ -z "$RAW_APK" ]; then
@@ -244,18 +249,17 @@ jobs:
             exit 1
           fi
 
-          REPO_NAME="${REPO_SLUG#*/}"
-          APK_NAME="${REPO_NAME}-v${VERSION_NAME}.apk"
-          PATCH_NAME="${REPO_NAME}-patch-v${VERSION_NAME}.zip"
-          DELTA_NAME="${REPO_NAME}-delta-v${VERSION_NAME}.zip"
-          DOWNLOAD_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${APK_NAME}"
-          PATCH_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${PATCH_NAME}"
-          DELTA_URL="https://github.com/${REPO_SLUG}/releases/download/${ENCODED_TAG}/${DELTA_NAME}"
+          APK_NAME="EL-MOSHAF-v${VERSION_NAME}.apk"
+          PATCH_NAME="EL-MOSHAF-patch-v${VERSION_NAME}.zip"
+          DELTA_NAME="EL-MOSHAF-delta-v${VERSION_NAME}.zip"
+          DOWNLOAD_URL="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${APK_NAME}"
+          PATCH_URL="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${PATCH_NAME}"
+          DELTA_URL="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${DELTA_NAME}"
 
           RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
           RELEASE_PATCH="$RUNNER_TEMP/${PATCH_NAME}"
           RELEASE_DELTA="$RUNNER_TEMP/${DELTA_NAME}"
-          VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
+          VERSION_JSON_ASSET="$RUNNER_TEMP/EL-MOSHAF-version.json"
           cp "$RAW_APK" "$RELEASE_APK"
 
           VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1)"
@@ -293,27 +297,47 @@ jobs:
               delta_size_bytes: Number(process.env.DELTA_SIZE_BYTES) || undefined,
               changelog: Array.isArray(v.notes) ? v.notes : []
             }, null, 2) + '\n';
-            fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
-            fs.writeFileSync('version.json', versionJson);
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/EL-MOSHAF-version.json', versionJson);
           "
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --clobber
-            gh release edit "$TAG" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
-          else
-            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          # Ensure main branch exists if the public downloads repository was just created empty
+          if ! gh api "/repos/${DOWNLOADS_REPO}/git/ref/heads/main" >/dev/null 2>&1; then
+            README_B64="$(printf '# EL-MOSHAF Downloads\n\nPublic releases and updates for EL-MOSHAF.\n' | base64 -w 0)"
+            node -e "
+              const fs = require('fs');
+              fs.writeFileSync(process.env.RUNNER_TEMP + '/readme-payload.json', JSON.stringify({
+                message: 'chore: initialize downloads repository',
+                content: process.env.README_B64,
+                branch: 'main'
+              }));
+            " README_B64="$README_B64"
+            gh api --method PUT "/repos/${DOWNLOADS_REPO}/contents/README.md" --input "$RUNNER_TEMP/readme-payload.json" > /dev/null
           fi
 
-          # Auto-commit and push updated version.json back to main (only on branch pushes)
+          # Upload signed APK, OTA delta/patch zips, and EL-MOSHAF-version.json to the Release first so links are live
+          if gh release view "$TAG" --repo "$DOWNLOADS_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber
+            gh release edit "$TAG" --repo "$DOWNLOADS_REPO" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+
+          # Now update EL-MOSHAF-version.json on main in the public downloads repository (only on branch pushes)
           if [ "${{ github.ref_type }}" = "branch" ]; then
-            cp version.json "$RUNNER_TEMP/version.json.new"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git pull --rebase origin "$TARGET_BRANCH" || true
-            cp "$RUNNER_TEMP/version.json.new" version.json
-            git add version.json
-            if ! git diff --cached --quiet; then
-              git commit -m "chore(release): update version.json to ${TAG} [skip ci]"
-              git push origin "HEAD:${TARGET_BRANCH}"
-            fi
+            EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/EL-MOSHAF-version.json?ref=main" --jq '.sha' 2>/dev/null || true)"
+            B64_CONTENT="$(base64 -w 0 "$VERSION_JSON_ASSET")"
+            TAG="$TAG" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
+              const fs = require('fs');
+              const payload = {
+                message: 'chore(el-moshaf): update EL-MOSHAF-version.json to ' + process.env.TAG,
+                content: process.env.B64_CONTENT,
+                branch: 'main'
+              };
+              if (process.env.EXISTING_SHA) payload.sha = process.env.EXISTING_SHA;
+              fs.writeFileSync(process.env.RUNNER_TEMP + '/contents-payload.json', JSON.stringify(payload));
+            "
+            gh api \
+              --method PUT \
+              "/repos/${DOWNLOADS_REPO}/contents/EL-MOSHAF-version.json" \
+              --input "$RUNNER_TEMP/contents-payload.json" > /dev/null
           fi
