@@ -265,8 +265,8 @@ jobs:
           TAG="el-moshaf-v${VERSION_NAME}"
           TARGET_PATH="el-moshaf/version.json"
 
-          # Warn loudly if latest_version_code in public repo is not strictly lower than the new versionCode
-          PREV_CODE="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(Number(d.latest_version_code)||0)}catch{console.log(0)}")"
+          # Warn loudly if latest_version_code in public repo is not strictly lower than the new versionCode (do not fail if file doesn't exist yet)
+          PREV_CODE="$( (gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null || true) | node -e "try{const s=require('fs').readFileSync(0,'utf8').trim(); const d=s?JSON.parse(s):{}; console.log(Number(d.latest_version_code)||0)}catch{console.log(0)}")"
           if [ "${PREV_CODE:-0}" -gt 0 ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
             echo "::warning::app-version.json versionCode (${VERSION_CODE}) is not strictly greater than currently published latest_version_code (${PREV_CODE}). Increment versionCode so installed devices receive the update."
           fi
@@ -288,6 +288,7 @@ jobs:
           RELEASE_PATCH="$RUNNER_TEMP/${PATCH_NAME}"
           RELEASE_DELTA="$RUNNER_TEMP/${DELTA_NAME}"
           VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
+          LEGACY_VERSION_JSON_ASSET="$RUNNER_TEMP/EL-MOSHAF-version.json"
           cp "$RAW_APK" "$RELEASE_APK"
 
           VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1 || true)"
@@ -326,6 +327,7 @@ jobs:
               changelog: Array.isArray(v.notes) ? v.notes : []
             }, null, 2) + '\n';
             fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/EL-MOSHAF-version.json', versionJson);
           "
 
           # Ensure main branch exists if the public downloads repository was just created empty
@@ -345,15 +347,15 @@ jobs:
             fi
           fi
 
-          # Upload signed APK, OTA delta/patch zips, and version.json to the Release first so links are live
+          # Upload signed APK, OTA delta/patch zips, and version manifests to the Release first so links are live
           if gh release view "$TAG" --repo "$DOWNLOADS_REPO" >/dev/null 2>&1; then
-            if ! gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber; then
+            if ! gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" "$LEGACY_VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber; then
               echo "::error::Failed to upload release assets to ${DOWNLOADS_REPO} (${TAG}). Check RELEASE_TOKEN permissions."
               exit 1
             fi
             gh release edit "$TAG" --repo "$DOWNLOADS_REPO" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            if ! gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"; then
+            if ! gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" "$LEGACY_VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"; then
               echo "::error::Failed to create release ${TAG} on ${DOWNLOADS_REPO}. Check RELEASE_TOKEN permissions."
               exit 1
             fi
@@ -366,27 +368,29 @@ jobs:
             exit 1
           fi
 
-          # Update and commit el-moshaf/version.json on main in the public downloads repository
+          # Update and commit BOTH el-moshaf/version.json (v1.1.20+) and legacy EL-MOSHAF-version.json (v1.1.18/v1.1.19) on main
           if [ "${{ github.ref_type }}" = "branch" ]; then
-            EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" --jq '.sha' 2>/dev/null || true)"
             B64_CONTENT="$(base64 -w 0 "$VERSION_JSON_ASSET")"
-            TAG="$TAG" TARGET_PATH="$TARGET_PATH" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
-              const fs = require('fs');
-              const payload = {
-                message: 'chore(el-moshaf): update ' + process.env.TARGET_PATH + ' to ' + process.env.TAG,
-                content: process.env.B64_CONTENT,
-                branch: 'main'
-              };
-              if (process.env.EXISTING_SHA) payload.sha = process.env.EXISTING_SHA;
-              fs.writeFileSync(process.env.RUNNER_TEMP + '/contents-payload.json', JSON.stringify(payload));
-            "
-            if ! gh api \
-              --method PUT \
-              "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}" \
-              --input "$RUNNER_TEMP/contents-payload.json" > /dev/null; then
-              echo "::error::Failed to commit ${TARGET_PATH} to ${DOWNLOADS_REPO} (main). Ensure RELEASE_TOKEN has 'Contents: Read and write'."
-              exit 1
-            fi
+            for REPO_JSON_PATH in "$TARGET_PATH" "EL-MOSHAF-version.json"; do
+              EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${REPO_JSON_PATH}?ref=main" --jq '.sha' 2>/dev/null || true)"
+              TAG="$TAG" REPO_JSON_PATH="$REPO_JSON_PATH" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
+                const fs = require('fs');
+                const payload = {
+                  message: 'chore(el-moshaf): update ' + process.env.REPO_JSON_PATH + ' to ' + process.env.TAG,
+                  content: process.env.B64_CONTENT,
+                  branch: 'main'
+                };
+                if (process.env.EXISTING_SHA) payload.sha = process.env.EXISTING_SHA;
+                fs.writeFileSync(process.env.RUNNER_TEMP + '/contents-payload.json', JSON.stringify(payload));
+              "
+              if ! gh api \
+                --method PUT \
+                "/repos/${DOWNLOADS_REPO}/contents/${REPO_JSON_PATH}" \
+                --input "$RUNNER_TEMP/contents-payload.json" > /dev/null; then
+                echo "::error::Failed to commit ${REPO_JSON_PATH} to ${DOWNLOADS_REPO} (main). Ensure RELEASE_TOKEN has 'Contents: Read and write'."
+                exit 1
+              fi
+            done
           fi
 
           {
@@ -394,6 +398,7 @@ jobs:
             echo "- **Version**: \`v${VERSION_NAME}\` (\`versionCode: ${VERSION_CODE}\`)"
             echo "- **Release Tag**: \`${TAG}\`"
             echo "- **APK Download URL**: ${DOWNLOAD_URL}"
-            echo "- **version.json Path**: \`${DOWNLOADS_REPO}/${TARGET_PATH}\` (branch \`main\`)"
+            echo "- **version.json Path (v1.1.20+)**: \`${DOWNLOADS_REPO}/${TARGET_PATH}\` (branch \`main\`)"
+            echo "- **Legacy Path (v1.1.18/v1.1.19)**: \`${DOWNLOADS_REPO}/EL-MOSHAF-version.json\` (branch \`main\`)"
             echo "- **version.json Raw URL**: https://raw.githubusercontent.com/${DOWNLOADS_REPO}/main/${TARGET_PATH}"
           } >> "$GITHUB_STEP_SUMMARY"

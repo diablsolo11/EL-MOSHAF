@@ -108,6 +108,7 @@ interface NativeAppUpdaterPlugin {
   canInstallPackages(): Promise<{ allowed: boolean }>;
   isWifiConnected?: () => Promise<{ connected: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
+  applyPendingOta?: () => Promise<{ applied: boolean }>;
   downloadAndInstall(options: {
     url: string;
     mode?: UpdateDownloadMode;
@@ -462,6 +463,17 @@ export async function openInstallPermissionSettings(): Promise<void> {
   const plugin = getNativeUpdaterPlugin();
   if (!plugin) return;
   await plugin.openInstallPermissionSettings();
+}
+
+export async function applyPendingOta(): Promise<boolean> {
+  const plugin = getNativeUpdaterPlugin();
+  if (!plugin || typeof plugin.applyPendingOta !== 'function') return false;
+  try {
+    const res = await plugin.applyPendingOta();
+    return Boolean(res?.applied);
+  } catch {
+    return false;
+  }
 }
 
 export function subscribeDownloadProgress(

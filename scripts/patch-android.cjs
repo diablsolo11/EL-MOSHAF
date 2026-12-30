@@ -2263,6 +2263,16 @@ public class UpdateDownloadService extends Service {
         }
     }
 
+    public static void clearPatchReadyState() {
+        if ("patch_ready".equals(currentStatus)) {
+            currentStatus = "idle";
+            currentProgress = 0;
+            currentDownloadedBytes = 0L;
+            currentTotalBytes = 0L;
+            currentError = "";
+        }
+    }
+
     public static void resetBackgroundAlertFlag() {
         headsUpSentThisLeave = false;
     }
@@ -2791,11 +2801,17 @@ public class UpdateDownloadService extends Service {
     private void runOtaDownloadAndApply(String rawUrl, long targetVersionCode, String targetVersionName, boolean isDelta) throws Exception {
         Context ctx = getApplicationContext();
         File updatesDir = new File(ctx.getCacheDir(), "updates");
-        if (!updatesDir.exists()) updatesDir.mkdirs();
+        if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد التحديثات داخل cacheDir.");
+        }
         File zipTemp = new File(updatesDir, "web-patch.zip.tmp");
         if (zipTemp.exists()) zipTemp.delete();
 
         downloadUrlToFile(rawUrl, zipTemp);
+        if (!zipTemp.exists() || zipTemp.length() < 512L) {
+            if (zipTemp.exists()) zipTemp.delete();
+            throw new IOException("ملف التحديث الفوري المحمّل فارغ أو غير مكتمل.");
+        }
 
         File stagingDir = new File(ctx.getFilesDir(), "ota_staging_" + targetVersionCode);
         deleteRecursive(stagingDir);
@@ -3388,17 +3404,48 @@ public class AppUpdaterPlugin extends Plugin {
                 notifyListeners("downloadState", data);
 
                 if ("patch_ready".equals(status) && otaPath != null && !otaPath.isEmpty()) {
-                    if (getActivity() != null && getBridge() != null) {
-                        getActivity().runOnUiThread(() -> {
-                            try {
-                                getBridge().setServerBasePath(otaPath);
-                            } catch (Exception ignored) {
-                            }
-                        });
-                    }
+                    applyOtaServerPath(otaPath);
                 }
             }
         });
+    }
+
+    private void applyOtaServerPath(String otaPath) {
+        if (otaPath == null || otaPath.isEmpty()) return;
+        if (getActivity() != null && getBridge() != null) {
+            getActivity().runOnUiThread(() -> {
+                try {
+                    getBridge().setServerBasePath(otaPath);
+                    getBridge().reload();
+                    UpdateDownloadService.clearPatchReadyState();
+                } catch (Exception e) {
+                    UpdateDownloadService.notifyInstallError("تعذر تفعيل التحديث الفوري. أعد فتح التطبيق لإكماله.");
+                }
+            });
+        }
+    }
+
+    @PluginMethod
+    public void applyPendingOta(PluginCall call) {
+        String otaPath = UpdateDownloadService.getCurrentOtaPath();
+        if (otaPath == null || otaPath.isEmpty()) {
+            try {
+                SharedPreferences sp = getContext().getSharedPreferences(UpdateDownloadService.OTA_PREFS, Context.MODE_PRIVATE);
+                int otaNative = sp.getInt("ota_native_code", -1);
+                if (otaNative == BuildConfig.VERSION_CODE) {
+                    otaPath = sp.getString("ota_path", "");
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        if (otaPath != null && !otaPath.isEmpty() && new File(otaPath, "index.html").exists()) {
+            applyOtaServerPath(otaPath);
+            ret.put("applied", true);
+        } else {
+            ret.put("applied", false);
+        }
+        call.resolve(ret);
     }
 
     @Override

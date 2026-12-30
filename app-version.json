@@ -1,9 +1,9 @@
 {
-  "versionCode": 23,
-  "versionName": "1.1.21",
-  "minNativeVersionCode": 23,
+  "versionCode": 24,
+  "versionName": "1.1.22",
+  "minNativeVersionCode": 24,
   "notes": [
-    "تعزيز فحص صلاحيات RELEASE_TOKEN والتحقق من رفع ملف APK وتحديث el-moshaf/version.json تلقائياً",
-    "إضافة رسائل خطأ وتشخيص واضحة بالعربية عند تعذر جلب version.json أو مقارنة رقم الإصدار أو تنزيل وتثبيت التحديث"
+    "مزامنة ملفي التحديث el-moshaf/version.json و EL-MOSHAF-version.json معاً حتى تصل التحديثات تلقائياً لكل الإصدارات المثبتة",
+    "إصلاح إعادة تحميل التحديث الفوري داخل التطبيق (OTA) بعد التنزيل لمنع توقف شريط التقدم عند 100%"
   ]
 }

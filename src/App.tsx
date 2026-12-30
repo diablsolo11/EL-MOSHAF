@@ -68,6 +68,7 @@ import { TafsirModal } from './components/TafsirModal';
 import { AppUpdateModal, type UpdateFlowPhase } from './components/AppUpdateModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import {
+  applyPendingOta,
   canInstallPackages,
   checkForAppUpdateDetailed,
   downloadAndInstallUpdate,
@@ -475,6 +476,12 @@ export default function App() {
             progress: 100,
           }));
           updateBusyRef.current = false;
+          showToast('تم تحميل التحديث الفوري · جاري التفعيل...');
+          window.setTimeout(() => {
+            void applyPendingOta().then((applied) => {
+              if (!applied) window.location.reload();
+            });
+          }, 1200);
         } else if (ev.status === 'error') {
           const msg =
             ev.error || 'تعذر تحميل أو تثبيت التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.';
@@ -570,6 +577,10 @@ export default function App() {
           updateBusyRef.current = false;
           setUpdatePhase('installing');
           setUpdateProgress((prev) => ({ ...prev, progress: 100 }));
+        } else if (st.status === 'patch_ready') {
+          updateBusyRef.current = false;
+          setUpdateProgress((prev) => ({ ...prev, progress: 100 }));
+          void applyPendingOta();
         } else if (st.status === 'error') {
           updateBusyRef.current = false;
           if (remoteUpdateRef.current) {
