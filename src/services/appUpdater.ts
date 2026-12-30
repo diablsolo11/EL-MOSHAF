@@ -269,7 +269,7 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
       signal: controller.signal,
     });
     if (rawRes.ok) {
-      const json = (await rawRes.json()) as {
+      let json: {
         latest_version_code?: number;
         latest_version_name?: string;
         min_native_version_code?: number;
@@ -282,15 +282,32 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
         delta_size_bytes?: number;
         changelog?: string[] | string;
       };
+      try {
+        json = (await rawRes.json()) as typeof json;
+      } catch {
+        return {
+          status: 'error',
+          update: null,
+          errorMessage: 'تعذر قراءة ملف version.json (تنسيق JSON غير صالح).',
+        };
+      }
       const vCode = Number(json?.latest_version_code);
       const vName = typeof json?.latest_version_name === 'string' ? json.latest_version_name.trim() : '';
       const apkUrl = typeof json?.download_url === 'string' ? json.download_url.trim() : '';
 
-      if (!Number.isFinite(vCode) || vCode <= 0 || !vName || !apkUrl.startsWith('https://')) {
+      if (!Number.isFinite(vCode) || vCode <= 0) {
         return {
           status: 'error',
           update: null,
-          errorMessage: 'ملف معلومات التحديث غير صالح.',
+          errorMessage: `تعذر مقارنة رقم الإصدار (المثبت: ${installed.versionCode}، المتاح: ${String(json?.latest_version_code ?? '')}).`,
+        };
+      }
+
+      if (!vName || !apkUrl.startsWith('https://')) {
+        return {
+          status: 'error',
+          update: null,
+          errorMessage: 'ملف version.json يفتقد اسم الإصدار أو رابط download_url الصالح.',
         };
       }
 
@@ -388,18 +405,26 @@ export async function checkForAppUpdateDetailed(): Promise<UpdateCheckResult> {
       if (res && !res.fetchFailed) {
         return { status: 'up_to_date', update: null };
       }
+      if (res?.fetchFailed && res.error) {
+        return {
+          status: 'error',
+          update: null,
+          errorMessage: res.error,
+        };
+      }
     }
 
     return {
       status: 'error',
       update: null,
-      errorMessage: `تعذر جلب التحديثات (HTTP ${rawRes.status}).`,
+      errorMessage: `تعذر جلب ملف version.json (HTTP ${rawRes.status}).`,
     };
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error && err.name === 'AbortError' ? 'انتهت مهلة الاتصال' : 'تعذر الاتصال بخادم التحديثات';
     return {
       status: 'error',
       update: null,
-      errorMessage: 'تعذر الاتصال بخادم التحديثات. يرجى التحقق من الإنترنت وإعادة المحاولة.',
+      errorMessage: `${detail}. يرجى التحقق من الإنترنت وإعادة المحاولة.`,
     };
   } finally {
     window.clearTimeout(timeoutId);

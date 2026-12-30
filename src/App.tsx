@@ -69,7 +69,6 @@ import { AppUpdateModal, type UpdateFlowPhase } from './components/AppUpdateModa
 import { WhatsNewModal } from './components/WhatsNewModal';
 import {
   canInstallPackages,
-  checkForAppUpdate,
   checkForAppUpdateDetailed,
   downloadAndInstallUpdate,
   getNativeDownloadStatus,
@@ -581,6 +580,7 @@ export default function App() {
       });
     };
 
+    let shownFetchErrorToast = false;
     const runUpdateCheck = (force = false) => {
       if (!active || remoteUpdateRef.current || updateCheckInFlightRef.current) return;
       const now = Date.now();
@@ -588,9 +588,11 @@ export default function App() {
       lastUpdateCheckAtRef.current = now;
       updateCheckInFlightRef.current = true;
 
-      void checkForAppUpdate()
-        .then((found) => {
-          if (active && found) {
+      void checkForAppUpdateDetailed()
+        .then((res) => {
+          if (!active) return;
+          if (res.status === 'found' && res.update) {
+            const found = res.update;
             setRemoteUpdate(found);
             setSettingsOpen(false);
             setIndexOpen(false);
@@ -608,6 +610,9 @@ export default function App() {
                 });
               });
             }
+          } else if (res.status === 'error' && !shownFetchErrorToast) {
+            shownFetchErrorToast = true;
+            showToast(res.errorMessage || 'تعذر جلب معلومات التحديث من الخادم.');
           }
         })
         .finally(() => {
@@ -669,7 +674,7 @@ export default function App() {
       window.removeEventListener('focus', handleResume);
       window.removeEventListener('online', handleOnline);
     };
-  }, [startUpdateDownload, attachLiveUpdateListeners]);
+  }, [startUpdateDownload, attachLiveUpdateListeners, showToast]);
 
   const ensurePageLoaded = useCallback(async (pageNum: number, signal?: AbortSignal) => {
     const safe = Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, pageNum));

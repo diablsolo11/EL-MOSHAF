@@ -234,18 +234,46 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           DOWNLOADS_REPO: diablsolo11/diablsolo11-downloads
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::RELEASE_TOKEN secret is not set. Add a PAT with access to ${DOWNLOADS_REPO}."
+          set -euo pipefail
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::RELEASE_TOKEN secret is not set. Add a PAT with 'Contents: Read and write' permission on ${DOWNLOADS_REPO}."
             exit 1
           fi
 
-          VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(v.versionName)")"
-          VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(v.versionCode)")"
+          # Verify RELEASE_TOKEN can access and write to the public downloads repository
+          if ! REPO_META="$(gh api "/repos/${DOWNLOADS_REPO}" 2>"$RUNNER_TEMP/gh_perm_err.log")"; then
+            ERR_DETAIL="$(tr '\n' ' ' < "$RUNNER_TEMP/gh_perm_err.log" | sed 's/ghs_[A-Za-z0-9_]*//g; s/ghp_[A-Za-z0-9_]*//g; s/github_pat_[A-Za-z0-9_]*//g')"
+            echo "::error::RELEASE_TOKEN cannot access ${DOWNLOADS_REPO}. Ensure the secret has write access to ${DOWNLOADS_REPO}. Details: ${ERR_DETAIL}"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/gh_perm_err.log"
+
+          PERM_PUSH="$(printf '%s' "$REPO_META" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')); if (!d.permissions) { console.log('unknown'); } else { console.log(Boolean(d.permissions.push || d.permissions.admin) ? 'true' : 'false'); }")"
+          if [ "$PERM_PUSH" = "false" ]; then
+            echo "::error::RELEASE_TOKEN does not have write (push) permission on ${DOWNLOADS_REPO}. Grant 'Contents: Read and write' (fine-grained PAT) or 'repo' scope (classic PAT)."
+            exit 1
+          fi
+
+          VERSION_NAME="$(node -e "const v=require('./app-version.json'); console.log(String(v.versionName || '').trim())")"
+          VERSION_CODE="$(node -e "const v=require('./app-version.json'); console.log(String(v.versionCode || '').trim())")"
+          if [ -z "$VERSION_NAME" ] || ! printf '%s' "$VERSION_CODE" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "::error::Invalid app-version.json: versionName='${VERSION_NAME}', versionCode='${VERSION_CODE}' (must be positive integer)."
+            exit 1
+          fi
+
           TAG="el-moshaf-v${VERSION_NAME}"
+          TARGET_PATH="el-moshaf/version.json"
+
+          # Warn loudly if latest_version_code in public repo is not strictly lower than the new versionCode
+          PREV_CODE="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" -H "Accept: application/vnd.github.raw" 2>/dev/null | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(Number(d.latest_version_code)||0)}catch{console.log(0)}")"
+          if [ "${PREV_CODE:-0}" -gt 0 ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
+            echo "::warning::app-version.json versionCode (${VERSION_CODE}) is not strictly greater than currently published latest_version_code (${PREV_CODE}). Increment versionCode so installed devices receive the update."
+          fi
 
           RAW_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-          if [ -z "$RAW_APK" ]; then
-            echo "::error::No signed release APK found for GitHub Release"
+          if [ -z "$RAW_APK" ] || [ ! -s "$RAW_APK" ]; then
+            echo "::error::No non-empty signed release APK found in android/app/build/outputs/apk/release/"
             exit 1
           fi
 
@@ -262,7 +290,7 @@ jobs:
           VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
           cp "$RAW_APK" "$RELEASE_APK"
 
-          VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1)"
+          VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1 || true)"
           VENDOR_ASSET=""
           if [ -n "$VENDOR_FILE" ]; then
             VENDOR_ASSET="${VENDOR_FILE#dist/}"
@@ -311,20 +339,35 @@ jobs:
                 branch: 'main'
               }));
             " README_B64="$README_B64"
-            gh api --method PUT "/repos/${DOWNLOADS_REPO}/contents/README.md" --input "$RUNNER_TEMP/readme-payload.json" > /dev/null
+            if ! gh api --method PUT "/repos/${DOWNLOADS_REPO}/contents/README.md" --input "$RUNNER_TEMP/readme-payload.json" > /dev/null; then
+              echo "::error::Failed to initialize main branch in ${DOWNLOADS_REPO}. Check RELEASE_TOKEN write permissions."
+              exit 1
+            fi
           fi
 
           # Upload signed APK, OTA delta/patch zips, and version.json to the Release first so links are live
           if gh release view "$TAG" --repo "$DOWNLOADS_REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber
+            if ! gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber; then
+              echo "::error::Failed to upload release assets to ${DOWNLOADS_REPO} (${TAG}). Check RELEASE_TOKEN permissions."
+              exit 1
+            fi
             gh release edit "$TAG" --repo "$DOWNLOADS_REPO" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
-            gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            if ! gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"; then
+              echo "::error::Failed to create release ${TAG} on ${DOWNLOADS_REPO}. Check RELEASE_TOKEN permissions."
+              exit 1
+            fi
           fi
 
-          # Update el-moshaf/version.json on main in the public downloads repository (only on branch pushes)
+          # Confirm the uploaded APK exists in the published release and matches DOWNLOAD_URL
+          UPLOADED_APK_URL="$(gh release view "$TAG" --repo "$DOWNLOADS_REPO" --json assets --jq ".assets[] | select(.name==\"${APK_NAME}\") | .url" 2>/dev/null || true)"
+          if [ -z "$UPLOADED_APK_URL" ]; then
+            echo "::error::Verification failed: ${APK_NAME} not found on release ${TAG} in ${DOWNLOADS_REPO}."
+            exit 1
+          fi
+
+          # Update and commit el-moshaf/version.json on main in the public downloads repository
           if [ "${{ github.ref_type }}" = "branch" ]; then
-            TARGET_PATH="el-moshaf/version.json"
             EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" --jq '.sha' 2>/dev/null || true)"
             B64_CONTENT="$(base64 -w 0 "$VERSION_JSON_ASSET")"
             TAG="$TAG" TARGET_PATH="$TARGET_PATH" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
@@ -337,8 +380,20 @@ jobs:
               if (process.env.EXISTING_SHA) payload.sha = process.env.EXISTING_SHA;
               fs.writeFileSync(process.env.RUNNER_TEMP + '/contents-payload.json', JSON.stringify(payload));
             "
-            gh api \
+            if ! gh api \
               --method PUT \
               "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}" \
-              --input "$RUNNER_TEMP/contents-payload.json" > /dev/null
+              --input "$RUNNER_TEMP/contents-payload.json" > /dev/null; then
+              echo "::error::Failed to commit ${TARGET_PATH} to ${DOWNLOADS_REPO} (main). Ensure RELEASE_TOKEN has 'Contents: Read and write'."
+              exit 1
+            fi
           fi
+
+          {
+            echo "### EL-MOSHAF Published to Public Downloads Repo"
+            echo "- **Version**: \`v${VERSION_NAME}\` (\`versionCode: ${VERSION_CODE}\`)"
+            echo "- **Release Tag**: \`${TAG}\`"
+            echo "- **APK Download URL**: ${DOWNLOAD_URL}"
+            echo "- **version.json Path**: \`${DOWNLOADS_REPO}/${TARGET_PATH}\` (branch \`main\`)"
+            echo "- **version.json Raw URL**: https://raw.githubusercontent.com/${DOWNLOADS_REPO}/main/${TARGET_PATH}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2084,6 +2084,8 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
         if (ACTION_OPEN_INSTALLER.equals(intent.getAction())) {
             if (outFile.exists()) {
                 AppUpdaterPlugin.installApkFile(context.getApplicationContext(), outFile);
+            } else {
+                UpdateDownloadService.notifyInstallError("تعذر تشغيل المثبّت: ملف APK غير موجود في ذاكرة التطبيق المؤقتة.");
             }
             return;
         }
@@ -2537,8 +2539,10 @@ public class UpdateDownloadService extends Service {
                 }
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setInstanceFollowRedirects(false);
+                conn.setUseCaches(false);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
+                conn.setRequestProperty("Cache-Control", "no-cache");
                 conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
                 conn.connect();
 
@@ -2552,13 +2556,13 @@ public class UpdateDownloadService extends Service {
                     conn.disconnect();
                     conn = null;
                     if (location == null || location.isEmpty()) {
-                        throw new RuntimeException("Redirect missing Location header");
+                        throw new RuntimeException("إعادة التوجيه تفتقد رابط التحميل (Location)");
                     }
                     currentUrl = new URL(url, location).toString();
                     continue;
                 }
                 if (code < 200 || code >= 300) {
-                    throw new RuntimeException("HTTP error " + code);
+                    throw new RuntimeException("فشل الخادم أثناء التنزيل (HTTP " + code + ")");
                 }
                 break;
             }
@@ -2744,15 +2748,21 @@ public class UpdateDownloadService extends Service {
     private void runApkDownloadAndInstall(String rawUrl) throws Exception {
         Context ctx = getApplicationContext();
         File updatesDir = new File(ctx.getCacheDir(), "updates");
-        if (!updatesDir.exists()) updatesDir.mkdirs();
+        if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+            throw new RuntimeException("تعذر إنشاء مجلد التحديثات داخل cacheDir.");
+        }
         File tempFile = new File(updatesDir, "app-update.apk.tmp");
         File outFile = new File(updatesDir, "app-update.apk");
         if (tempFile.exists()) tempFile.delete();
         if (outFile.exists()) outFile.delete();
 
         downloadUrlToFile(rawUrl, tempFile);
+        if (!tempFile.exists() || tempFile.length() < 1024L) {
+            if (tempFile.exists()) tempFile.delete();
+            throw new RuntimeException("ملف APK المحمّل فارغ أو غير مكتمل.");
+        }
         if (!tempFile.renameTo(outFile)) {
-            throw new RuntimeException("Failed to prepare downloaded APK");
+            throw new RuntimeException("تعذر تجهيز ملف APK داخل cacheDir.");
         }
 
         currentStatus = "installing";
@@ -3548,16 +3558,35 @@ public class AppUpdaterPlugin extends Plugin {
                         ret.put("changelog", changelog);
                         ret.put("tagName", "v" + latestName + "+" + latestCode);
                         return ret;
+                    } else {
+                        JSObject bad = new JSObject();
+                        bad.put("found", false);
+                        bad.put("fetchFailed", true);
+                        bad.put("error", "ملف version.json غير مكتمل (code=" + latestCode + ", name=" + latestName + ").");
+                        return bad;
                     }
+                } else {
+                    JSObject httpErr = new JSObject();
+                    httpErr.put("found", false);
+                    httpErr.put("fetchFailed", true);
+                    httpErr.put("error", "تعذر جلب version.json من الخادم (HTTP " + code + ").");
+                    return httpErr;
                 }
-                break;
             }
-        } catch (Exception ignored) {
-            // Fall through to secondary source
+        } catch (Exception e) {
+            JSObject exErr = new JSObject();
+            exErr.put("found", false);
+            exErr.put("fetchFailed", true);
+            exErr.put("error", "خطأ عند جلب version.json: " + (e.getMessage() != null ? e.getMessage() : "تعذر الاتصال"));
+            return exErr;
         } finally {
             if (conn != null) conn.disconnect();
         }
-        return null;
+        JSObject fallbackErr = new JSObject();
+        fallbackErr.put("found", false);
+        fallbackErr.put("fetchFailed", true);
+        fallbackErr.put("error", "تعذر قراءة استجابة version.json بعد عدة تحويلات.");
+        return fallbackErr;
     }
 
     @PluginMethod
@@ -3581,7 +3610,7 @@ public class AppUpdaterPlugin extends Plugin {
                 JSObject ret = new JSObject();
                 ret.put("found", false);
                 ret.put("fetchFailed", true);
-                ret.put("error", "تعذر التحقق من التحديثات حالياً.");
+                ret.put("error", "تعذر التحقق من التحديثات حالياً: " + (e.getMessage() != null ? e.getMessage() : ""));
                 call.resolve(ret);
             }
         });
