@@ -1,22 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
-
-function resolveGitHubRepo() {
-  const fromEnv = (process.env.GITHUB_REPOSITORY || '').trim();
-  if (/^[^/]+\/[^/]+$/.test(fromEnv)) return fromEnv;
-  try {
-    const remote = execSync('git config --get remote.origin.url', {
-      stdio: ['ignore', 'pipe', 'ignore'],
-      encoding: 'utf8',
-    }).trim();
-    const match = remote.match(/github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/i);
-    if (match && match[1]) return match[1];
-  } catch {
-    // Ignore when .git is absent locally
-  }
-  return 'diablsolo11/EL-MOSHAF';
-}
 
 const DOWNLOADS_REPO =
   (process.env.DOWNLOADS_REPOSITORY || '').trim() || 'diablsolo11/diablsolo11-downloads';
