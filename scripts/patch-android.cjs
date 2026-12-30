@@ -77,6 +77,7 @@ if (fs.existsSync(manifestPath)) {
       '        <service',
       '            android:name=".MorningQuranService"',
       '            android:exported="false"',
+      '            android:stopWithTask="false"',
       '            android:foregroundServiceType="mediaPlayback" />',
       '        <receiver',
       '            android:name=".MorningQuranReceiver"',
@@ -89,10 +90,24 @@ if (fs.existsSync(manifestPath)) {
       '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />',
       '                <action android:name="android.intent.action.TIME_SET" />',
       '                <action android:name="android.intent.action.TIMEZONE_CHANGED" />',
+      '                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />',
       '            </intent-filter>',
       '        </receiver>',
     ].join('\n');
     xml = xml.replace('</application>', `${components}\n    </application>`);
+  } else {
+    if (!xml.includes('android:stopWithTask="false"')) {
+      xml = xml.replace(
+        /(android:name="\.MorningQuranService"[^>]*?)(\s*\/>)/,
+        '$1\n            android:stopWithTask="false"$2',
+      );
+    }
+    if (!xml.includes('SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED')) {
+      xml = xml.replace(
+        '                <action android:name="android.intent.action.TIMEZONE_CHANGED" />',
+        '                <action android:name="android.intent.action.TIMEZONE_CHANGED" />\n                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />',
+      );
+    }
   }
 
   if (!xml.includes('UpdateDownloadService')) {
@@ -579,6 +594,8 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -644,29 +661,47 @@ public class MorningQuranService extends Service {
     private static volatile MorningQuranService activeInstance = null;
     private static volatile Bitmap cachedArtwork = null;
     private static PowerManager.WakeLock sharedWakeLock = null;
+    private static WifiManager.WifiLock sharedWifiLock = null;
     private static final Object WAKELOCK_LOCK = new Object();
 
     private ExoPlayer exoPlayer;
     private MediaSessionCompat mediaSession;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int streamAttempt = 0;
+    private int mirrorCycleCount = 0;
     private int networkRetryCount = 0;
     private int activeDurationMin = 30;
     private boolean ringerReceiverRegistered = false;
     private boolean metadataHasDuration = false;
+    private ConnectivityManager.NetworkCallback networkCallback = null;
 
     public static void acquireBootWakeLock(Context ctx, long timeoutMs) {
+        long safeTimeout = Math.max(10_000L, timeoutMs);
         synchronized (WAKELOCK_LOCK) {
             try {
+                Context appCtx = ctx.getApplicationContext();
                 if (sharedWakeLock == null) {
-                    PowerManager pm = (PowerManager) ctx.getApplicationContext().getSystemService(Context.POWER_SERVICE);
+                    PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
                     if (pm != null) {
                         sharedWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ElMoshaf:MorningQuranWakeLock");
                         sharedWakeLock.setReferenceCounted(false);
                     }
                 }
                 if (sharedWakeLock != null) {
-                    sharedWakeLock.acquire(Math.max(10_000L, timeoutMs));
+                    sharedWakeLock.acquire(safeTimeout);
+                }
+                if (sharedWifiLock == null) {
+                    WifiManager wm = (WifiManager) appCtx.getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                        sharedWifiLock = wm.createWifiLock(mode, "ElMoshaf:MorningQuranWifiLock");
+                        sharedWifiLock.setReferenceCounted(false);
+                    }
+                }
+                if (sharedWifiLock != null && !sharedWifiLock.isHeld()) {
+                    sharedWifiLock.acquire();
                 }
             } catch (Exception ignored) {
             }
@@ -675,6 +710,12 @@ public class MorningQuranService extends Service {
 
     public static void releaseWakeLockStatic() {
         synchronized (WAKELOCK_LOCK) {
+            try {
+                if (sharedWifiLock != null && sharedWifiLock.isHeld()) {
+                    sharedWifiLock.release();
+                }
+            } catch (Exception ignored) {
+            }
             try {
                 if (sharedWakeLock != null && sharedWakeLock.isHeld()) {
                     sharedWakeLock.release();
@@ -701,20 +742,68 @@ public class MorningQuranService extends Service {
         }
         if (isNetworkAvailable(MorningQuranService.this)) {
             networkRetryCount = 0;
+            unregisterNetworkCallback();
             refreshNotification();
             beginStreaming(activeReciter, activeSurah, activePositionMs, false);
-        } else if (networkRetryCount < 4) {
+        } else if (networkRetryCount < 15) {
             networkRetryCount++;
             scheduleNetworkRetry();
         } else {
+            unregisterNetworkCallback();
             saveProgressNow();
             stopPlaybackAndService();
         }
     };
 
+    private void registerNetworkCallback() {
+        if (networkCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    handler.post(() -> {
+                        if (paused || playing || !buffering) return;
+                        if (!ignoreRingerMode && !isNormalRingerMode(MorningQuranService.this)) {
+                            stopPlaybackAndService();
+                            return;
+                        }
+                        handler.removeCallbacks(networkRetryRunnable);
+                        networkRetryCount = 0;
+                        unregisterNetworkCallback();
+                        refreshNotification();
+                        beginStreaming(activeReciter, activeSurah, activePositionMs, false);
+                    });
+                }
+            };
+            cm.registerNetworkCallback(
+                new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                cb
+            );
+            networkCallback = cb;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void unregisterNetworkCallback() {
+        ConnectivityManager.NetworkCallback cb = networkCallback;
+        networkCallback = null;
+        if (cb != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(cb);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void scheduleNetworkRetry() {
+        registerNetworkCallback();
         handler.removeCallbacks(networkRetryRunnable);
-        handler.postDelayed(networkRetryRunnable, 2_000L);
+        handler.postDelayed(networkRetryRunnable, 3_000L);
     }
 
     private final Runnable prepareTimeoutRunnable = () -> {
@@ -722,6 +811,14 @@ public class MorningQuranService extends Service {
             if (streamAttempt == 0 && isNetworkAvailable(MorningQuranService.this)) {
                 streamAttempt = 1;
                 beginStreaming(activeReciter, activeSurah, activePositionMs, true);
+            } else if (mirrorCycleCount < 1 && isNetworkAvailable(MorningQuranService.this)) {
+                mirrorCycleCount++;
+                streamAttempt = 0;
+                handler.postDelayed(() -> {
+                    if (!paused && buffering && isNetworkAvailable(MorningQuranService.this)) {
+                        beginStreaming(activeReciter, activeSurah, activePositionMs, false);
+                    }
+                }, 1_500L);
             } else {
                 saveProgressNow();
                 stopPlaybackAndService();
@@ -818,6 +915,24 @@ public class MorningQuranService extends Service {
                 beginStreaming(activeReciter, activeSurah, activePositionMs, true);
                 return;
             }
+            if (mirrorCycleCount < 1) {
+                mirrorCycleCount++;
+                streamAttempt = 0;
+                if (isNetworkAvailable(MorningQuranService.this)) {
+                    handler.postDelayed(() -> {
+                        if (!paused && isNetworkAvailable(MorningQuranService.this)) {
+                            beginStreaming(activeReciter, activeSurah, activePositionMs, false);
+                        } else if (!paused) {
+                            networkRetryCount = 0;
+                            scheduleNetworkRetry();
+                        }
+                    }, 1_500L);
+                } else {
+                    networkRetryCount = 0;
+                    scheduleNetworkRetry();
+                }
+                return;
+            }
             saveProgressNow();
             stopPlaybackAndService();
         }
@@ -894,8 +1009,8 @@ public class MorningQuranService extends Service {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 int filter = nm.getCurrentInterruptionFilter();
-                if (filter != NotificationManager.INTERRUPTION_FILTER_ALL
-                    && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+                // Only block on Total Silence (INTERRUPTION_FILTER_NONE), NOT Bedtime/Priority mode
+                if (filter == NotificationManager.INTERRUPTION_FILTER_NONE) {
                     return "silent";
                 }
             }
@@ -1238,6 +1353,12 @@ public class MorningQuranService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // Call startForeground immediately on cold start from killed RAM so Android 14+ never hits the 5s FGS timeout
+        if (!startInForegroundSafe(buildNotification())) {
+            releaseWakeLockStatic();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null) {
             if (Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction()) && mediaSession != null) {
                 MediaButtonReceiver.handleIntent(mediaSession, intent);
@@ -1250,7 +1371,6 @@ public class MorningQuranService extends Service {
                 || ACTION_TOGGLE_PAUSE.equals(act)
                 || ACTION_NEXT.equals(act)
                 || ACTION_PREV.equals(act)) {
-                startInForeground(buildNotification());
                 handleControlAction(act);
                 return START_NOT_STICKY;
             }
@@ -1290,11 +1410,12 @@ public class MorningQuranService extends Service {
         buffering = true;
         playing = false;
         networkRetryCount = 0;
+        mirrorCycleCount = 0;
 
         acquirePlaybackWakeLock();
         updateMediaSessionMetadata();
         updateMediaSessionState();
-        startInForeground(buildNotification());
+        refreshNotification();
 
         if (!ignoreRingerMode && !isNormalRingerMode(this)) {
             stopPlaybackAndService();
@@ -1303,13 +1424,21 @@ public class MorningQuranService extends Service {
 
         scheduleSessionTimer(durationMin);
         if (!isNetworkAvailable(this)) {
-            // Device may have just woken from Doze; wait briefly for Wi-Fi/Cellular radio to attach
+            // Device may have just woken from Doze; wait up to 45s or until NetworkCallback fires
             scheduleNetworkRetry();
-            return START_NOT_STICKY;
+            return START_REDELIVER_INTENT;
         }
 
         beginStreaming(activeReciter, activeSurah, seekMs, false);
-        return START_NOT_STICKY;
+        return START_REDELIVER_INTENT;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        saveProgressNow();
+        // Always ensure tomorrow's morning alarm survives task swipe/removal from RAM
+        MorningQuranReceiver.rescheduleIfEnabled(getApplicationContext());
+        super.onTaskRemoved(rootIntent);
     }
 
     private void scheduleSessionTimer(int durationMinutes) {
@@ -1347,11 +1476,16 @@ public class MorningQuranService extends Service {
         }
     }
 
-    private void startInForeground(Notification notif) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIF_ID, notif);
+    private boolean startInForegroundSafe(Notification notif) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, notif);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -1510,6 +1644,7 @@ public class MorningQuranService extends Service {
         handler.removeCallbacks(progressTickRunnable);
         handler.removeCallbacks(prepareTimeoutRunnable);
         handler.removeCallbacks(networkRetryRunnable);
+        unregisterNetworkCallback();
         playing = false;
         paused = false;
         buffering = false;
@@ -1537,6 +1672,7 @@ public class MorningQuranService extends Service {
         handler.removeCallbacks(progressTickRunnable);
         handler.removeCallbacks(prepareTimeoutRunnable);
         handler.removeCallbacks(networkRetryRunnable);
+        unregisterNetworkCallback();
         if (ringerReceiverRegistered) {
             try {
                 unregisterReceiver(ringerReceiver);
@@ -1571,12 +1707,15 @@ public class MorningQuranService extends Service {
     `package ${pkgName};
 
 import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import androidx.core.app.NotificationCompat;
 import java.util.Calendar;
 
 public class MorningQuranReceiver extends BroadcastReceiver {
@@ -1585,6 +1724,8 @@ public class MorningQuranReceiver extends BroadcastReceiver {
     public static final String PREFS = "elmoshaf_morning_quran";
     private static final int ALARM_REQ_CODE = 4102;
     private static final int ALARM_NIGHT_REQ_CODE = 4215;
+    private static final int FALLBACK_NOTIF_ID = 4109;
+    private static final String FALLBACK_CHANNEL_ID = "elmoshaf_morning_fallback";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -1600,7 +1741,7 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             || MorningQuranService.ACTION_TOGGLE_PAUSE.equals(action)
             || MorningQuranService.ACTION_NEXT.equals(action)
             || MorningQuranService.ACTION_PREV.equals(action)) {
-            MorningQuranService.acquireBootWakeLock(context.getApplicationContext(), 15_000L);
+            MorningQuranService.acquireBootWakeLock(context.getApplicationContext(), 20_000L);
             MorningQuranService.dispatchControlAction(context, action);
             return;
         }
@@ -1619,6 +1760,7 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
             || Intent.ACTION_TIME_CHANGED.equals(action)
             || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+            || "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)
             || "android.intent.action.QUICKBOOT_POWERON".equals(action)
             || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) {
             if (enabled) {
@@ -1629,10 +1771,15 @@ public class MorningQuranReceiver extends BroadcastReceiver {
             return;
         }
 
+        // Only trigger playback on our scheduled alarm action
+        if (action != null && !ACTION_ALARM.equals(action)) {
+            return;
+        }
+
         if (enabled) {
             scheduleNext(context, hour, minute);
             if (MorningQuranService.isNormalRingerMode(context)) {
-                MorningQuranService.acquireBootWakeLock(context.getApplicationContext(), 30_000L);
+                MorningQuranService.acquireBootWakeLock(context.getApplicationContext(), 45_000L);
                 Intent svc = new Intent(context, MorningQuranService.class);
                 svc.setAction(MorningQuranService.ACTION_PLAY);
                 svc.putExtra(MorningQuranService.EXTRA_RECITER, reciterId);
@@ -1648,8 +1795,46 @@ public class MorningQuranReceiver extends BroadcastReceiver {
                     }
                 } catch (Exception e) {
                     MorningQuranService.releaseWakeLockStatic();
+                    showFallbackNotification(context);
                 }
             }
+        }
+    }
+
+    private static void showFallbackNotification(Context context) {
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                    FALLBACK_CHANNEL_ID,
+                    "تنبيه تلاوة الصباح",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                ch.setDescription("تنبيه لتشغيل تلاوة الصباح عند تقييد التشغيل التلقائي من النظام");
+                nm.createNotificationChannel(ch);
+            }
+            Intent openIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (openIntent == null) openIntent = new Intent(context, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent openPi = PendingIntent.getActivity(
+                context,
+                FALLBACK_NOTIF_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            int iconId = context.getResources().getIdentifier("ic_stat_elmoshaf", "drawable", context.getPackageName());
+            if (iconId == 0) iconId = context.getApplicationInfo().icon;
+            NotificationCompat.Builder b = new NotificationCompat.Builder(context, FALLBACK_CHANNEL_ID)
+                .setSmallIcon(iconId)
+                .setContentTitle("حان وقت تلاوة الصباح")
+                .setContentText("اضغط لبدء التلاوة (يرجى ضبط البطارية على: لا توجد قيود)")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setAutoCancel(true)
+                .setContentIntent(openPi);
+            nm.notify(FALLBACK_NOTIF_ID, b.build());
+        } catch (Exception ignored) {
         }
     }
 
@@ -1689,6 +1874,28 @@ public class MorningQuranReceiver extends BroadcastReceiver {
         );
 
         long triggerAt = cal.getTimeInMillis();
+        // Use setAlarmClock as primary on API 21+: highest priority wake-up exemption across Doze & OEM RAM killers
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+                if (canExact) {
+                    Intent showIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+                    if (showIntent == null) showIntent = new Intent(context, MainActivity.class);
+                    showIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    PendingIntent showPi = PendingIntent.getActivity(
+                        context,
+                        ALARM_REQ_CODE + 1,
+                        showIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    );
+                    AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAt, showPi);
+                    am.setAlarmClock(info, pi);
+                    return;
+                }
+            } catch (SecurityException ignored) {
+            } catch (Exception ignored) {
+            }
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (am.canScheduleExactAlarms()) {
@@ -1856,10 +2063,18 @@ public class MorningQuranPlugin extends Plugin {
         svc.putExtra(MorningQuranService.EXTRA_POSITION_MS, positionMs);
         svc.putExtra(MorningQuranService.EXTRA_DURATION_MIN, durationMinutes);
         svc.putExtra(MorningQuranService.EXTRA_IGNORE_RINGER_MODE, ignoreRingerMode);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ctx.startForegroundService(svc);
-        } else {
-            ctx.startService(svc);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(svc);
+            } else {
+                ctx.startService(svc);
+            }
+        } catch (Exception e) {
+            MorningQuranService.releaseWakeLockStatic();
+            ret.put("started", false);
+            ret.put("reason", "fgs_blocked");
+            call.resolve(ret);
+            return;
         }
 
         ret.put("started", true);
