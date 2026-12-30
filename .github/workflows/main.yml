@@ -228,7 +228,7 @@ jobs:
           name: EL-MOSHAF-DEBUG-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish Signed GitHub Release & Update EL-MOSHAF-version.json on Public Repo
+      - name: Publish Signed GitHub Release & Update el-moshaf/version.json on Public Repo
         if: steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -259,7 +259,7 @@ jobs:
           RELEASE_APK="$RUNNER_TEMP/${APK_NAME}"
           RELEASE_PATCH="$RUNNER_TEMP/${PATCH_NAME}"
           RELEASE_DELTA="$RUNNER_TEMP/${DELTA_NAME}"
-          VERSION_JSON_ASSET="$RUNNER_TEMP/EL-MOSHAF-version.json"
+          VERSION_JSON_ASSET="$RUNNER_TEMP/version.json"
           cp "$RAW_APK" "$RELEASE_APK"
 
           VENDOR_FILE="$(find dist/assets -maxdepth 1 -name 'vendor-*.js' | head -n 1)"
@@ -297,7 +297,7 @@ jobs:
               delta_size_bytes: Number(process.env.DELTA_SIZE_BYTES) || undefined,
               changelog: Array.isArray(v.notes) ? v.notes : []
             }, null, 2) + '\n';
-            fs.writeFileSync(process.env.RUNNER_TEMP + '/EL-MOSHAF-version.json', versionJson);
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/version.json', versionJson);
           "
 
           # Ensure main branch exists if the public downloads repository was just created empty
@@ -314,7 +314,7 @@ jobs:
             gh api --method PUT "/repos/${DOWNLOADS_REPO}/contents/README.md" --input "$RUNNER_TEMP/readme-payload.json" > /dev/null
           fi
 
-          # Upload signed APK, OTA delta/patch zips, and EL-MOSHAF-version.json to the Release first so links are live
+          # Upload signed APK, OTA delta/patch zips, and version.json to the Release first so links are live
           if gh release view "$TAG" --repo "$DOWNLOADS_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --clobber
             gh release edit "$TAG" --repo "$DOWNLOADS_REPO" --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
@@ -322,14 +322,15 @@ jobs:
             gh release create "$TAG" "$RELEASE_APK" "$RELEASE_PATCH" "$RELEASE_DELTA" "$VERSION_JSON_ASSET" --repo "$DOWNLOADS_REPO" --target main --title "المصحف الشريف v${VERSION_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
 
-          # Now update EL-MOSHAF-version.json on main in the public downloads repository (only on branch pushes)
+          # Update el-moshaf/version.json on main in the public downloads repository (only on branch pushes)
           if [ "${{ github.ref_type }}" = "branch" ]; then
-            EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/EL-MOSHAF-version.json?ref=main" --jq '.sha' 2>/dev/null || true)"
+            TARGET_PATH="el-moshaf/version.json"
+            EXISTING_SHA="$(gh api "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}?ref=main" --jq '.sha' 2>/dev/null || true)"
             B64_CONTENT="$(base64 -w 0 "$VERSION_JSON_ASSET")"
-            TAG="$TAG" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
+            TAG="$TAG" TARGET_PATH="$TARGET_PATH" EXISTING_SHA="$EXISTING_SHA" B64_CONTENT="$B64_CONTENT" node -e "
               const fs = require('fs');
               const payload = {
-                message: 'chore(el-moshaf): update EL-MOSHAF-version.json to ' + process.env.TAG,
+                message: 'chore(el-moshaf): update ' + process.env.TARGET_PATH + ' to ' + process.env.TAG,
                 content: process.env.B64_CONTENT,
                 branch: 'main'
               };
@@ -338,6 +339,6 @@ jobs:
             "
             gh api \
               --method PUT \
-              "/repos/${DOWNLOADS_REPO}/contents/EL-MOSHAF-version.json" \
+              "/repos/${DOWNLOADS_REPO}/contents/${TARGET_PATH}" \
               --input "$RUNNER_TEMP/contents-payload.json" > /dev/null
           fi

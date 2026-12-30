@@ -70,6 +70,7 @@ import { WhatsNewModal } from './components/WhatsNewModal';
 import {
   canInstallPackages,
   checkForAppUpdate,
+  checkForAppUpdateDetailed,
   downloadAndInstallUpdate,
   getNativeDownloadStatus,
   isDeviceOnWifi,
@@ -476,15 +477,16 @@ export default function App() {
           }));
           updateBusyRef.current = false;
         } else if (ev.status === 'error') {
-          setUpdateError(
-            ev.error || 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
-          );
+          const msg =
+            ev.error || 'تعذر تحميل أو تثبيت التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.';
+          setUpdateError(msg);
           setUpdatePhase('error');
           updateBusyRef.current = false;
+          showToast(msg);
         }
       });
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     return () => {
@@ -520,16 +522,17 @@ export default function App() {
           updateBusyRef.current = false;
         }
       } catch (err) {
-        setUpdateError(
+        const msg =
           err instanceof Error && err.message
             ? err.message
-            : 'تعذر تحميل التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.',
-        );
+            : 'تعذر تحميل أو تثبيت التحديث. يرجى التحقق من الإنترنت وإعادة المحاولة.';
+        setUpdateError(msg);
         setUpdatePhase('error');
         updateBusyRef.current = false;
+        showToast(msg);
       }
     },
-    [attachLiveUpdateListeners],
+    [attachLiveUpdateListeners, showToast],
   );
 
   const remoteUpdateRef = useRef<RemoteUpdateInfo | null>(null);
@@ -942,19 +945,24 @@ export default function App() {
   );
 
   const handleManualUpdateCheck = useCallback(async (): Promise<
-    'found' | 'up_to_date' | 'offline'
+    'found' | 'up_to_date' | 'offline' | 'error'
   > => {
-    const found = await checkForAppUpdate();
-    if (found) {
-      setRemoteUpdate(found);
+    const res = await checkForAppUpdateDetailed();
+    if (res.status === 'found' && res.update) {
+      setRemoteUpdate(res.update);
       setSettingsOpen(false);
       return 'found';
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (res.status === 'offline') {
+      showToast(res.errorMessage || 'لا يوجد اتصال بالإنترنت حالياً.');
       return 'offline';
     }
+    if (res.status === 'error') {
+      showToast(res.errorMessage || 'تعذر جلب معلومات التحديث من الخادم.');
+      return 'error';
+    }
     return 'up_to_date';
-  }, []);
+  }, [showToast]);
 
   // Android Hardware Back button & Keyboard arrow navigation (RTL)
   useEffect(() => {

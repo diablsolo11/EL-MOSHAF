@@ -87,7 +87,7 @@ export const BottomHud = memo(function BottomHud({
       {/* Transient Feedback Notice */}
       {toastMessage && (
         <div
-          className="fixed inset-x-4 z-50 flex justify-center pointer-events-none"
+          className="fixed inset-x-4 z-[120] flex justify-center pointer-events-none"
           style={{ top: 'calc(var(--safe-top) + 3.25rem)' }}
           role="status"
           aria-live="polite"

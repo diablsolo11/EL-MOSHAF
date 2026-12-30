@@ -40,7 +40,7 @@ interface SettingsModalProps {
   onUpdateMorningQuran: (next: MorningQuranConfig) => void;
   onPlayMorningNow: (reciterId: MorningReciterId) => void;
   onStopMorningNow: () => void;
-  onCheckForUpdate: () => Promise<'found' | 'up_to_date' | 'offline'>;
+  onCheckForUpdate: () => Promise<'found' | 'up_to_date' | 'offline' | 'error'>;
   onClose: () => void;
 }
 
@@ -819,6 +819,8 @@ export function SettingsModal({
                 setUpdateCheckMsg('أنت على آخر إصدار');
               } else if (res === 'offline') {
                 setUpdateCheckMsg('تعذر الفحص · تأكد من الإنترنت');
+              } else if (res === 'error') {
+                setUpdateCheckMsg('تعذر جلب التحديثات · حاول لاحقاً');
               }
             }}
             className="underline underline-offset-4 cursor-pointer disabled:opacity-50 font-medium"

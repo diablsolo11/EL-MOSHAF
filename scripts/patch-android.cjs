@@ -20,9 +20,10 @@ function resolveGitHubRepo() {
 
 const DOWNLOADS_REPO =
   (process.env.DOWNLOADS_REPOSITORY || '').trim() || 'diablsolo11/diablsolo11-downloads';
-const VERSION_JSON_FILE = 'EL-MOSHAF-version.json';
-const UPDATE_VERSION_URL = `https://raw.githubusercontent.com/${DOWNLOADS_REPO}/main/${VERSION_JSON_FILE}`;
-const RELEASE_VERSION_URL = `https://github.com/${DOWNLOADS_REPO}/releases/latest/download/${VERSION_JSON_FILE}`;
+const VERSION_JSON_PATH = 'el-moshaf/version.json';
+const VERSION_JSON_ASSET_FILE = 'version.json';
+const UPDATE_VERSION_URL = `https://raw.githubusercontent.com/${DOWNLOADS_REPO}/main/${VERSION_JSON_PATH}`;
+const RELEASE_VERSION_URL = `https://github.com/${DOWNLOADS_REPO}/releases/latest/download/${VERSION_JSON_ASSET_FILE}`;
 const LATEST_RELEASE_PAGE_URL = `https://github.com/${DOWNLOADS_REPO}/releases/latest`;
 
 let appVersion = { versionCode: 2, versionName: '1.1.0' };
@@ -482,6 +483,19 @@ if (fs.existsSync(gradlePath)) {
     gradle = gradle.replace(
       /(versionName\s+"[^"]*")/,
       `$1\n        buildConfigField "String", "UPDATE_VERSION_URL", "\\"${UPDATE_VERSION_URL}\\""\n        buildConfigField "String", "RELEASE_VERSION_URL", "\\"${RELEASE_VERSION_URL}\\""\n        buildConfigField "String", "LATEST_RELEASE_PAGE_URL", "\\"${LATEST_RELEASE_PAGE_URL}\\""\n        buildConfigField "String", "GITHUB_REPO", "\\"${DOWNLOADS_REPO}\\""`,
+    );
+  } else {
+    gradle = gradle.replace(
+      /buildConfigField\s+"String",\s+"UPDATE_VERSION_URL",\s+"[^"]*"/,
+      `buildConfigField "String", "UPDATE_VERSION_URL", "\\"${UPDATE_VERSION_URL}\\""`,
+    );
+    gradle = gradle.replace(
+      /buildConfigField\s+"String",\s+"RELEASE_VERSION_URL",\s+"[^"]*"/,
+      `buildConfigField "String", "RELEASE_VERSION_URL", "\\"${RELEASE_VERSION_URL}\\""`,
+    );
+    gradle = gradle.replace(
+      /buildConfigField\s+"String",\s+"GITHUB_REPO",\s+"[^"]*"/,
+      `buildConfigField "String", "GITHUB_REPO", "\\"${DOWNLOADS_REPO}\\""`,
     );
   }
 
@@ -2128,7 +2142,25 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
             || status == PackageInstaller.STATUS_FAILURE_INVALID) {
             if (outFile.exists()) {
                 AppUpdaterPlugin.launchLegacyApkInstaller(context, outFile);
+            } else {
+                UpdateDownloadService.notifyInstallError("فشل تثبيت التحديث: ملف APK غير موجود.");
             }
+            return;
+        }
+
+        if (status == PackageInstaller.STATUS_FAILURE_CONFLICT
+            || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
+            || status == PackageInstaller.STATUS_FAILURE_STORAGE) {
+            String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            String arMsg = status == PackageInstaller.STATUS_FAILURE_STORAGE
+                ? "فشل التثبيت: مساحة التخزين غير كافية."
+                : status == PackageInstaller.STATUS_FAILURE_CONFLICT
+                    ? "فشل التثبيت: تعارض في توقيع التطبيق المثبت."
+                    : "فشل التثبيت: التحديث غير متوافق مع هذا الجهاز.";
+            if (msg != null && !msg.trim().isEmpty()) {
+                arMsg = arMsg + " (" + msg.trim() + ")";
+            }
+            UpdateDownloadService.notifyInstallError(arMsg);
         }
     }
 }
@@ -2216,6 +2248,17 @@ public class UpdateDownloadService extends Service {
 
     public static boolean isDownloadActive() {
         return downloadRunning || "downloading".equals(currentStatus);
+    }
+
+    public static void notifyInstallError(String message) {
+        currentStatus = "error";
+        currentError = (message != null && !message.trim().isEmpty())
+            ? message.trim()
+            : "تعذر تثبيت التحديث. يرجى إعادة المحاولة.";
+        Listener listener = activeListener;
+        if (listener != null) {
+            listener.onStateChanged(currentStatus, currentMode, currentVersionCode, currentVersionName, currentOtaPath, currentError);
+        }
     }
 
     public static void resetBackgroundAlertFlag() {
@@ -3104,12 +3147,6 @@ public class UpdateCheckWorker extends Worker {
             long effectiveCode = AppUpdaterPlugin.resolveEffectiveVersion(ctx).versionCode;
             JSObject found = AppUpdaterPlugin.fetchVersionJson(ctx, BuildConfig.UPDATE_VERSION_URL, effectiveCode);
             if (found == null || !found.optBoolean("found", false)) {
-                JSObject rel = AppUpdaterPlugin.fetchVersionJson(ctx, BuildConfig.RELEASE_VERSION_URL, effectiveCode);
-                if (rel != null && rel.optBoolean("found", false)) {
-                    found = rel;
-                }
-            }
-            if (found == null || !found.optBoolean("found", false)) {
                 return Result.success();
             }
 
@@ -3528,91 +3565,24 @@ public class AppUpdaterPlugin extends Plugin {
         Context ctx = getContext().getApplicationContext();
         long effectiveCode = resolveEffectiveVersion(ctx).versionCode;
         CHECK_EXECUTOR.execute(() -> {
-            HttpURLConnection conn = null;
             try {
-                // 1. Primary: raw.githubusercontent.com/<owner>/<repo>/main/version.json
+                // Strictly check the public diablsolo11-downloads raw el-moshaf/version.json (no token/auth header)
                 JSObject fromRaw = fetchVersionJson(ctx, BuildConfig.UPDATE_VERSION_URL, effectiveCode);
-                if (fromRaw != null && fromRaw.optBoolean("found", false)) {
+                if (fromRaw != null) {
                     call.resolve(fromRaw);
                     return;
                 }
-
-                // 2. Fallback: GitHub Release asset version.json (bypasses raw CDN lag)
-                JSObject fromReleaseAsset = fetchVersionJson(ctx, BuildConfig.RELEASE_VERSION_URL, effectiveCode);
-                if (fromReleaseAsset != null && fromReleaseAsset.optBoolean("found", false)) {
-                    call.resolve(fromReleaseAsset);
-                    return;
-                }
-
-                // 3. Fallback: resolve /releases/latest redirect tag dynamically
-                URL latestUrl = new URL(BuildConfig.LATEST_RELEASE_PAGE_URL);
-                conn = (HttpURLConnection) latestUrl.openConnection();
-                conn.setInstanceFollowRedirects(false);
-                conn.setUseCaches(false);
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(10000);
-                conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
-                conn.setRequestProperty("User-Agent", "Android-InApp-Updater/1.0");
-                conn.connect();
-
-                String location = conn.getHeaderField("Location");
-                conn.disconnect();
-                conn = null;
-
-                JSObject ret = new JSObject();
-                if (location == null || !location.contains("/releases/tag/")) {
-                    call.resolve(fromReleaseAsset != null ? fromReleaseAsset : (fromRaw != null ? fromRaw : ret.put("found", false)));
-                    return;
-                }
-
-                String encodedTag = location.substring(location.lastIndexOf("/releases/tag/") + "/releases/tag/".length());
-                int qIdx = encodedTag.indexOf('?');
-                if (qIdx != -1) encodedTag = encodedTag.substring(0, qIdx);
-                int hashIdx = encodedTag.indexOf('#');
-                if (hashIdx != -1) encodedTag = encodedTag.substring(0, hashIdx);
-
-                String tagJsonUrl = "https://github.com/" + BuildConfig.GITHUB_REPO + "/releases/download/" + encodedTag + "/${VERSION_JSON_FILE}";
-                JSObject fromTagAsset = fetchVersionJson(ctx, tagJsonUrl, effectiveCode);
-                if (fromTagAsset != null && fromTagAsset.optBoolean("found", false)) {
-                    call.resolve(fromTagAsset);
-                    return;
-                }
-
-                String decodedTag = encodedTag.replace("%2B", "+").replace("%2b", "+").trim();
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:el-moshaf-)?v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\\\\+(\\\\d+)$").matcher(decodedTag);
-                if (!m.matches()) {
-                    call.resolve(fromReleaseAsset != null ? fromReleaseAsset : (fromRaw != null ? fromRaw : ret.put("found", false)));
-                    return;
-                }
-
-                String vName = m.group(1);
-                long vCode = Long.parseLong(m.group(2));
-                String apkUrl = "https://github.com/" + BuildConfig.GITHUB_REPO + "/releases/download/" + encodedTag + "/EL-MOSHAF-v" + vName + ".apk";
-
-                if (vCode > effectiveCode) {
-                    ret.put("found", true);
-                    ret.put("currentVersionCode", effectiveCode);
-                    ret.put("nativeVersionCode", BuildConfig.VERSION_CODE);
-                    ret.put("updateMode", "apk");
-                    ret.put("versionName", vName);
-                    ret.put("versionCode", vCode);
-                    ret.put("tagName", decodedTag);
-                    ret.put("apkUrl", apkUrl);
-                    call.resolve(ret);
-                } else if (fromReleaseAsset != null) {
-                    call.resolve(fromReleaseAsset);
-                } else if (fromRaw != null) {
-                    call.resolve(fromRaw);
-                } else {
-                    ret.put("found", false);
-                    call.resolve(ret);
-                }
+                JSObject errRet = new JSObject();
+                errRet.put("found", false);
+                errRet.put("fetchFailed", true);
+                errRet.put("error", "تعذر جلب معلومات التحديث من الخادم.");
+                call.resolve(errRet);
             } catch (Exception e) {
                 JSObject ret = new JSObject();
                 ret.put("found", false);
+                ret.put("fetchFailed", true);
+                ret.put("error", "تعذر التحقق من التحديثات حالياً.");
                 call.resolve(ret);
-            } finally {
-                if (conn != null) conn.disconnect();
             }
         });
     }
@@ -3758,7 +3728,8 @@ public class AppUpdaterPlugin extends Plugin {
             installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
             installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             ctx.startActivity(installIntent);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            UpdateDownloadService.notifyInstallError("تعذر فتح مثبّت التطبيق. تأكد من صلاحية تثبيت التطبيقات.");
         }
     }
 }
