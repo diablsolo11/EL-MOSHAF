@@ -886,6 +886,7 @@ public class MorningQuranService extends Service {
             } else if (playbackState == Player.STATE_ENDED) {
                 handler.removeCallbacks(prepareTimeoutRunnable);
                 handler.removeCallbacks(progressTickRunnable);
+                mirrorCycleCount = 0;
                 int nextSurah = activeSurah >= 114 ? 1 : activeSurah + 1;
                 persistResume(MorningQuranService.this, nextSurah, 0);
                 if (isNetworkAvailable(MorningQuranService.this) && (ignoreRingerMode || isNormalRingerMode(MorningQuranService.this))) {
@@ -1331,6 +1332,7 @@ public class MorningQuranService extends Service {
     private void skipToSurah(int targetSurah) {
         int safe = Math.max(1, Math.min(114, targetSurah));
         paused = false;
+        mirrorCycleCount = 0;
         activeDurationMs = 0;
         metadataHasDuration = false;
         persistResume(this, safe, 0);
